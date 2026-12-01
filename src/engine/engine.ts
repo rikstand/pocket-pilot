@@ -332,7 +332,57 @@ export function creditPlanOn(card: CreditAccount, cycleStart: string): { mode: '
   return { mode: card.strategyMode ?? 'extra', extraCents: card.strategyExtraCents }
 }
 
+// ── "whatever's spare" looks ahead ───────────────────────────────────
+// Without looking ahead, each cycle sends everything above the floor to the
+// card, so a cycle with bigger expenses can't reach the floor even though
+// the pays before it had money to spare. With the card's keepBack on, those
+// earlier pays send the card less and keep the difference in the account
+// (2 Dec 2026, mocks pp-spare-plan-screens / pp-forecast-card-band).
+//
+// How: project once, then work backwards from the last cycle to find how
+// much each cycle has to close above the floor for every later payday to
+// reach it, and project again holding that back. The card minimum moves a
+// little with the balance, so this repeats until it settles (two or three
+// passes). Only cycles on the spare plan hold anything back; a set extra, the
+// minimum and a confirmed payment stay exactly as chosen.
+//
+// It always looks a year ahead, whatever length a screen asks for, so every
+// screen shows the same card payment for the same cycle.
+export const LOOK_AHEAD_CYCLES = 26
+
 export function projectCycles(input: CycleInput): CycleResult[] {
+  if (!input.creditAccount?.keepBack) return projectOnce(input, null)
+  const n = Math.max(input.numCycles, LOOK_AHEAD_CYCLES)
+  const full = { ...input, numCycles: n }
+  let keep: number[] | null = null
+  let out = projectOnce(full, null)
+  for (let pass = 0; pass < 4; pass++) {
+    const next = keepNeeded(out)
+    if (keep && next.every((v, i) => v === keep![i])) break
+    keep = next
+    out = projectOnce(full, keep)
+  }
+  return out.slice(0, input.numCycles)
+}
+
+/**
+ * For each cycle, how far above the floor it has to close so every later
+ * payday can reach the floor, given what each later cycle brings in and pays
+ * out apart from the spare plan's extra. (The spare plan closes at the floor,
+ * so "above the floor" is the same as above what it closes at today.)
+ */
+function keepNeeded(out: CycleResult[]): number[] {
+  const keep = new Array(out.length).fill(0)
+  for (let i = out.length - 2; i >= 0; i--) {
+    const c = out[i + 1]
+    // What the next cycle adds to the account before any spare extra.
+    const flow = c.committedClosingBalanceCents - c.openingBalanceCents + (c.creditUsesSpare ? c.creditExtraCents : 0)
+    keep[i] = Math.max(0, keep[i + 1] - flow)
+  }
+  return keep.map(k => Math.round(k))
+}
+
+function projectOnce(input: CycleInput, keepAfter: number[] | null): CycleResult[] {
   const {
     incomeSources, expenses, openingBalanceCents, startDate, numCycles,
     safetyFloorCents, creditAccount, creditOverrides, creditPayments, budgetSpend, expenseOverrides, savingsGoals,
@@ -512,6 +562,8 @@ export function projectCycles(input: CycleInput): CycleResult[] {
     let creditPaymentCents        = 0
     let creditClosingBalanceCents = 0
     let creditSpareCents          = 0
+    let creditUsesSpare           = false
+    let creditKeptCents           = 0
 
     if (creditActive && (cardBalance > 0 || creditAccount!.assumedSpendCents > 0)) {
       const card = creditAccount!
@@ -548,7 +600,11 @@ export function projectCycles(input: CycleInput): CycleResult[] {
         // less than the minimum, the minimum still goes out and this cycle
         // closes under the floor — the card agreement is not optional.
         const minOnly = stepCredit(cardBalance, card, 0, days, minimumIsDue)
-        extraForCycle = Math.max(0, creditSpareCents - minOnly.minimumCents)
+        const spareExtra = Math.max(0, creditSpareCents - minOnly.minimumCents)
+        // Looking ahead: keep back what a later payday needs (never more than
+        // this cycle had spare).
+        creditKeptCents = Math.min(spareExtra, keepAfter?.[i] ?? 0)
+        extraForCycle = spareExtra - creditKeptCents
       } else if (ov) {
         extraForCycle = ov.extraCents
       } else if (plan.mode === 'extra' && planExtraApplies) {
@@ -559,6 +615,8 @@ export function projectCycles(input: CycleInput): CycleResult[] {
 
       // A payment confirmed with an amount is what actually went out.
       const confirmed = creditPayments?.find(p => p.cycleStart === cycleStart)
+      creditUsesSpare = useSpare && !confirmed
+      if (confirmed) creditKeptCents = 0
       const line = stepCredit(
         cardBalance, card, extraForCycle, days, minimumIsDue,
         confirmed ? confirmed.amountCents : null
@@ -597,7 +655,7 @@ export function projectCycles(input: CycleInput): CycleResult[] {
       savingsTotalCents, savingsLines, savingsPaidBillsCents,
       creditOpeningBalanceCents, creditAssumedSpendCents, creditInterestCents,
       creditMinimumCents, creditExtraCents, creditPaymentCents,
-      creditClosingBalanceCents, creditSpareCents,
+      creditClosingBalanceCents, creditSpareCents, creditUsesSpare, creditKeptCents,
       committedClosingBalanceCents, potentialClosingBalanceCents,
       safetyFloorCents,
       breachesFloor: underFloor(committedClosingBalanceCents, safetyFloorCents),

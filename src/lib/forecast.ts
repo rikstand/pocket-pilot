@@ -189,6 +189,8 @@ export function toEngineCredit(
     paymentFrequency: card.payment_frequency ?? 'per_cycle',
     // The due DAY, applying to every month (see dueAnchorOf).
     paymentAnchorDate: dueAnchorOf(card) ?? undefined,
+    // On by default (the column defaults to true); only "whatever's spare" uses it.
+    keepBack: card.keep_back_for_expenses ?? true,
   }
 }
 

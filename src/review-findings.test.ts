@@ -87,7 +87,10 @@ describe('going over a budget on a "whatever\u2019s spare" card plan', () => {
     expenseRows: [{ id: 'b', name: 'Food', mode: 'budget', frequency: 'fortnightly', every_n: 1, anchor_date: '2026-01-01',
       expense_amount_versions: [{ amount_cents: 28000, effective_from: '2026-01-01' }] }],
     budgetSpendRows: spend,
-    creditCard: cardRow({ strategy_mode: 'spare', payment_frequency: 'per_cycle', payment_anchor_date: null }),
+    // Plain "whatever's spare", without looking ahead: this setup has no pay,
+    // so looking ahead would rightly hold the spare back for the budgets in
+    // later cycles (2 Dec 2026). That's tested in engine/lookahead.test.ts.
+    creditCard: cardRow({ strategy_mode: 'spare', payment_frequency: 'per_cycle', payment_anchor_date: null, keep_back_for_expenses: false }),
   })
   it('the card payment drops by the overspend and the balance before pay stays put', () => {
     const a = projectFromRows(rows([]), 10000, 1)[0]

@@ -1091,6 +1091,7 @@ export async function updateCreditAccount(
     payment_frequency?: 'per_cycle' | 'monthly'
     payment_anchor_date?: string | null
     extra_timing?: 'every_cycle' | 'due_cycle'
+    keep_back_for_expenses?: boolean
   }
 ) {
   const { data, error } = await supabase

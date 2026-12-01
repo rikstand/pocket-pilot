@@ -112,6 +112,12 @@ export interface CreditAccount {
   // none in the others — which is how most cards really work.
   paymentFrequency: 'per_cycle' | 'monthly'
   paymentAnchorDate?: string     // the due date; only the day of month matters
+
+  // On "whatever's spare": pay the card less in the pays before a bigger
+  // expense, so later paydays stay at the floor (feat/spare-looks-ahead,
+  // 2 Dec 2026). The user's switch in the plan sheet; missing means off,
+  // which is exactly what the engine did before.
+  keepBack?: boolean
 }
 
 // ── budget spend ──────────────────────────────────────────────────
@@ -280,6 +286,13 @@ export interface CycleResult {
   // What this cycle has above the spare floor BEFORE the card payment — the
   // most a "whatever's spare" payment could be. Zero when no committed card.
   creditSpareCents: number
+  // The spare plan's share of this cycle, worked out fresh: true when the
+  // extra was "whatever's spare" (the plan, or a one-cycle spare choice) and
+  // no payment was confirmed. Only these cycles can keep money back.
+  creditUsesSpare: boolean
+  // Kept back from the card this cycle for a later payday (0 unless the card
+  // looks ahead). The account closes this much above the floor.
+  creditKeptCents: number
 
   committedClosingBalanceCents: number
   potentialClosingBalanceCents: number

@@ -107,7 +107,9 @@ export default function CreditPlan({ accountId }: { accountId: string }) {
   const saved = committed ? interest(minRun) - interest(cycles) : 0
 
   const planWords = (m: Mode, x: number) => m === 'spare' ? 'Whatever’s spare' : m === 'minimum' || !x ? 'Minimum only' : `Min + ${money(x)} a cycle`
-  const nowWords = committed ? planWords(planModeOf(inForce), inForce.strategy_extra_cents ?? 0) : 'Not set · only the minimum is in your forecast'
+  const nowWords = committed
+    ? planWords(planModeOf(inForce), inForce.strategy_extra_cents ?? 0) + (planModeOf(inForce) === 'spare' && (card.keep_back_for_expenses ?? true) ? ' · less before big expenses' : '')
+    : 'Not set · only the minimum is in your forecast'
   const nextChange = ahead[0]
   const isMonthly = (card.payment_frequency ?? 'per_cycle') === 'monthly' && !!card.payment_anchor_date
   const dueDay = card.payment_anchor_date ? parseDate(card.payment_anchor_date).getDate() : null
@@ -301,15 +303,20 @@ function PlanSheet({ rows, k0, card, accountId, floorCents, money, sym, onThisCy
   const wasMode: Mode = committed ? planModeOf(was) : 'minimum'
   const wasExtra = wasMode === 'extra' ? (was.strategy_extra_cents ?? 0) : 0
   const [spare, setSpare] = useState(wasMode === 'spare')
+  // "Pay the card less before big expenses": for the card, not a date, and
+  // only used while the plan is whatever's spare (2 Dec 2026).
+  const wasKeep = card.keep_back_for_expenses ?? true
+  const [keep, setKeep] = useState<boolean>(wasKeep)
   const [amt, setAmt] = useState(String(dollars(was.strategy_extra_cents ?? 0)))
   const [busy, setBusy] = useState(false)
   const extra = Math.max(0, Math.round((parseFloat(amt) || 0) * 100))
   const mode: Mode = spare ? 'spare' : extra > 0 ? 'extra' : 'minimum'
 
   const rowsWith = (m: Mode, x: number) => fromNow
-    ? { ...rows, creditCard: { ...card, strategy_mode: m, strategy_extra_cents: m === 'spare' ? (card.strategy_extra_cents ?? 0) : x, strategy_committed: true },
+    ? { ...rows, creditCard: { ...card, strategy_mode: m, strategy_extra_cents: m === 'spare' ? (card.strategy_extra_cents ?? 0) : x, strategy_committed: true, keep_back_for_expenses: keep },
         creditPlanRows: planRows.filter(v => v.effective_from > cur.startDate) }
-    : { ...rows, creditPlanRows: [...planRows.filter(v => v.effective_from !== start), { effective_from: start, mode: m, extra_cents: m === 'extra' ? x : 0 }] }
+    : { ...rows, creditCard: { ...card, keep_back_for_expenses: keep },
+        creditPlanRows: [...planRows.filter(v => v.effective_from !== start), { effective_from: start, mode: m, extra_cents: m === 'extra' ? x : 0 }] }
   const runOf = (m: Mode, x: number) => projectFromRows(rowsWith(m, x), floorCents, HORIZON)
   const base = cycles
   const cleared = (run: typeof cycles) => run.findIndex((c, i) => i >= k0 && (c.creditOpeningBalanceCents ?? 0) > 0 && (c.creditClosingBalanceCents ?? 0) <= 0)
@@ -329,9 +336,9 @@ function PlanSheet({ rows, k0, card, accountId, floorCents, money, sym, onThisCy
       else { while (b - a > 500) { const m = Math.round((a + b) / 1000) * 500; if (okAt(m)) a = m; else b = m } fits = a }
     }
     return { max, fits }
-  }, [start, rows])
+  }, [start, rows, keep])
 
-  const run = useMemo(() => runOf(mode, extra), [mode, extra, start, rows])
+  const run = useMemo(() => runOf(mode, extra), [mode, extra, start, rows, keep])
   const baseClear = committed ? cleared(base) : -1
   const runClear = cleared(run)
   const span = Math.min(base.length - k0, Math.max(baseClear < 0 ? 26 : baseClear - k0 + 3, runClear < 0 ? 0 : runClear - k0 + 3, 6))
@@ -340,7 +347,10 @@ function PlanSheet({ rows, k0, card, accountId, floorCents, money, sym, onThisCy
   const payDates = base.slice(k0, k0 + span).map(c => nextDay(c.endDate))
   const dInt = Math.round(((committed ? interest(base) : interest(run)) - interest(run)) / 100) * 100
   const sooner = baseClear < 0 || runClear < 0 ? 0 : baseClear - runClear
-  const unchanged = committed && mode === wasMode && (mode !== 'extra' || Math.abs(extra - wasExtra) < 100)
+  const keepChanged = keep !== wasKeep
+  // Only the switch moved: the plan itself is the same.
+  const onlyKeep = keepChanged && committed && mode === wasMode && (mode !== 'extra' || Math.abs(extra - wasExtra) < 100)
+  const unchanged = committed && mode === wasMode && (mode !== 'extra' || Math.abs(extra - wasExtra) < 100) && !keepChanged
   const { max, fits } = limits
   const pct = (c: number) => Math.max(0, Math.min(100, c / max * 100))
   const chips = [
@@ -353,6 +363,15 @@ function PlanSheet({ rows, k0, card, accountId, floorCents, money, sym, onThisCy
     if (unchanged) { onClose(); return }
     setBusy(true)
     try {
+      // Only the switch changed: save it on its own, with its own Undo.
+      if (onlyKeep) {
+        await updateCreditAccount(card.id, { keep_back_for_expenses: keep })
+        toast(keep ? 'The card gets less before big expenses, so paydays stay at your floor.' : 'The card gets everything spare, every pay.', {
+          undo: async () => { await updateCreditAccount(card.id, { keep_back_for_expenses: wasKeep }); notifyDataChanged() },
+        })
+        notifyDataChanged(); onClose(); return
+      }
+      if (keepChanged) await updateCreditAccount(card.id, { keep_back_for_expenses: keep })
       if (fromNow) {
         const before = { committed, mode: planModeOf(card), extra: card.strategy_extra_cents ?? 0 }
         const folded = planRows.filter(v => v.effective_from <= cur.startDate)
@@ -362,6 +381,7 @@ function PlanSheet({ rows, k0, card, accountId, floorCents, money, sym, onThisCy
           undo: async () => {
             if (before.committed) await commitCreditStrategy(card.id, before.mode, before.extra)
             else await uncommitCreditStrategy(card.id)
+            if (keepChanged) await updateCreditAccount(card.id, { keep_back_for_expenses: wasKeep })
             for (const v of folded) await setCreditPlanFrom(card.id, accountId, v.effective_from, v.mode, Number(v.extra_cents ?? 0))
             notifyDataChanged()
           },
@@ -373,6 +393,7 @@ function PlanSheet({ rows, k0, card, accountId, floorCents, money, sym, onThisCy
           undo: async () => {
             if (prev) await setCreditPlanFrom(card.id, accountId, prev.effective_from, prev.mode, Number(prev.extra_cents ?? 0))
             else await deleteCreditPlanVersion(row.id)
+            if (keepChanged) await updateCreditAccount(card.id, { keep_back_for_expenses: wasKeep })
             notifyDataChanged()
           },
         })
@@ -458,6 +479,16 @@ function PlanSheet({ rows, k0, card, accountId, floorCents, money, sym, onThisCy
           </div>
         </div>
 
+        {spare && (
+          <div className="rw-group flush" style={{ marginTop: 10 }}>
+            <div className="rw-row static">
+              <div className="rw-tx"><div className="rw-row-name">Pay the card less before big expenses</div></div>
+              <button type="button" role="switch" aria-checked={keep} aria-label="Pay the card less before big expenses"
+                className={`rw-switch${keep ? ' on' : ''}`} onClick={() => setKeep(k => !k)}><i /></button>
+            </div>
+          </div>
+        )}
+
         <div className="rw-lab">Starts</div>
         <DateChips value={pick} onChange={setPick} today={today} payDates={committed ? pays : []} label="Plan starts"
           tagFor={(_d, i) => (i === 0 ? 'this cycle' : 'payday')} />
@@ -483,7 +514,7 @@ function PlanSheet({ rows, k0, card, accountId, floorCents, money, sym, onThisCy
         <div className="rw-ctas">
           <button type="button" className="rw-cta sec" onClick={onClose}>Cancel</button>
           <button type="button" className="rw-cta" disabled={busy || (!committed && !fromNow)} onClick={save}>
-            {unchanged ? 'Keep my plan' : fromNow ? `Set as my plan${dInt >= 100 && committed ? ` · save ${money(dInt)}` : ''}` : `Set from ${short(start)}`}
+            {unchanged ? 'Keep my plan' : onlyKeep ? 'Save' : fromNow ? `Set as my plan${dInt >= 100 && committed ? ` · save ${money(dInt)}` : ''}` : `Set from ${short(start)}`}
           </button>
         </div>
     </Sheet>
