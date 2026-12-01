@@ -456,6 +456,7 @@ function projectOnce(input: CycleInput, keepAfter: number[] | null): CycleResult
   for (const g of billPots) { potHeld[g.id] = Math.max(0, g.savedSoFarCents); potFor[g.expenseId!] = g }
 
   for (let i = 0; i < numCycles; i++) {
+    const potPaidCents: Record<string, number> = {}   // what money put away paid, per expense
     const cycleEnd = run[i].end
     // How pay repeats in this cycle — a budget that repeats the same way is
     // its full amount per cycle.
@@ -526,6 +527,7 @@ function projectOnce(input: CycleInput, keepAfter: number[] | null): CycleResult
         potHeld[pot.id] -= cover
         total -= cover
         savingsPaidBillsCents += cover
+        if (cover > 0) potPaidCents[exp.id] = (potPaidCents[exp.id] ?? 0) + cover
       }
       if      (exp.mode === 'fixed')    fixedExpensesCents    += total
       else if (exp.mode === 'variable') variableExpensesCents += total
@@ -655,7 +657,7 @@ function projectOnce(input: CycleInput, keepAfter: number[] | null): CycleResult
       savingsTotalCents, savingsLines, savingsPaidBillsCents,
       creditOpeningBalanceCents, creditAssumedSpendCents, creditInterestCents,
       creditMinimumCents, creditExtraCents, creditPaymentCents,
-      creditClosingBalanceCents, creditSpareCents, creditUsesSpare, creditKeptCents,
+      creditClosingBalanceCents, creditSpareCents, creditUsesSpare, creditKeptCents, potPaidCents,
       committedClosingBalanceCents, potentialClosingBalanceCents,
       safetyFloorCents,
       breachesFloor: underFloor(committedClosingBalanceCents, safetyFloorCents),

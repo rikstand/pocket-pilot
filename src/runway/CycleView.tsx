@@ -21,6 +21,7 @@ export interface DayItem {
   name: string
   mark: Mark
   amountCents: number          // positive; isIn says which way
+  fromPotCents?: number        // the part money put away pays (out only)
   isIn?: boolean
   estimate?: boolean           // shown with ~ until confirmed
   sub: string
@@ -33,6 +34,9 @@ export interface DayItem {
   progress?: number            // 0–1, a thin bar under the row (the card paid down)
   pill?: string                // an ink pill by the name: "This cycle only"
 }
+
+/** What actually leaves the account for a row: money put away pays the rest. */
+export const outOfAccount = (i: DayItem) => i.amountCents - (i.fromPotCents ?? 0)
 
 export interface BudgetRow {
   id: string
@@ -150,7 +154,7 @@ export default function CycleView(p: Props) {
   const nextUp = p.items.filter(i => i.date > today).sort((a, b) => a.date.localeCompare(b.date))[0] ?? payRow
 
   const earlierIn = earlier.filter(i => i.isIn).reduce((s, i) => s + i.amountCents, 0)
-  const earlierOut = earlier.filter(i => !i.isIn).reduce((s, i) => s + i.amountCents, 0)
+  const earlierOut = earlier.filter(i => !i.isIn).reduce((s, i) => s + outOfAccount(i), 0)
 
   const dock = useDock(p.start)
 
@@ -449,7 +453,7 @@ function RunwayChart({ runway, todayIdx, ended, floorCents, items, money, onDot 
         {[...byDay.entries()].map(([i, its]) => {
           const needs = its.some(x => x.needs)
           const onlyIn = its.every(x => x.isIn)
-          const big = its.reduce((s, x) => s + x.amountCents, 0) >= 30000
+          const big = its.reduce((s, x) => s + outOfAccount(x), 0) >= 30000
           const done = ended || i < todayIdx
           const fill = needs ? 'var(--rw-near-floor)' : onlyIn ? 'var(--rw-good)' : done ? 'var(--rw-line)' : 'var(--rw-surface)'
           return (

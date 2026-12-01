@@ -32,6 +32,7 @@ import { loadForecast, projectFromRows, cardWithPlanOn, cycleTickLabel, cycleDat
 import type { ForecastResult } from './lib/forecast'
 import { savedSoFarCents, potToday } from './lib/savings'
 import { bnplPayments } from './lib/bnpl'
+import { splitPotCover } from './runway/potSplit'
 import { dayMonth } from './lib/dateFormat'
 import { unstamped } from './lib/savingsPlan'
 import { nthOccurrence, occurrencesOf, scheduleOn } from './engine/recurrence'
@@ -46,7 +47,7 @@ import { useNewLook } from './lib/look'
 import { LoadingMark } from './runway/Welcome'
 import { useDataChanged, notifyDataChanged } from './lib/dataEvents'
 import { useLog } from './runway/logContext'
-import CycleView, { type DayItem, type BudgetRow } from './runway/CycleView'
+import CycleView, { type DayItem, type BudgetRow, outOfAccount } from './runway/CycleView'
 import CloseSheet from './runway/CloseSheet'
 import PastCycles from './runway/PastCycles'
 import CatchUpSheet from './runway/CatchUpSheet'
@@ -2493,11 +2494,16 @@ export default function Dashboard({ userId, accountId, variant, onForecast, onCr
       const ov = isLayby ? null : overrideFor(exp.id, c.startDate)
       const cd = cardFor(x => x.expenseId === exp.id)
       const sorted = isLayby ? [...(exp.expense_amount_versions ?? [])].sort(byOldest) : []
-      occs.forEach((d: string, i: number) => {
-        const cents = ov ? spread(ov.amount_cents, occs, i)
+      const amountOn = (d: string, i: number) => ov ? spread(ov.amount_cents, occs, i)
           : isLayby ? (sorted.find((v: any) => v.effective_from === d)?.amount_cents ?? 0)
           : (versionForDate(exp.expense_amount_versions, d)?.amount_cents ?? 0)
-        events.push({ date: d, cents: -cents, name: exp.name })
+      // Money put away for this expense pays it first; only the rest leaves
+      // the account, as in the forecast. Without this the bill and the
+      // set-aside both came off the runway (Rick, 2 Dec 2026).
+      const fromPot = splitPotCover(occs.map(amountOn), c.potPaidCents?.[exp.id] ?? 0)
+      occs.forEach((d: string, i: number) => {
+        const cents = amountOn(d, i)
+        events.push({ date: d, cents: -(cents - fromPot[i]), name: exp.name })
         const isEstimate = mode === 'variable'
         if (isEstimate) {
           const e = estMap.get(exp.id) ?? { id: exp.id, name: exp.name, cents: 0, first: d, how: howOften(toEngineExpenses([exp])[0]) }
@@ -2514,9 +2520,10 @@ export default function Dashboard({ userId, accountId, variant, onForecast, onCr
           progress = total ? paid.length / total : undefined
         } else if (isEstimate) sub = ov ? (c.startDate > t ? 'Changed for this cycle' : 'Confirmed') : 'Estimate'
         else if (ov) sub = 'This cycle only'
+        if (fromPot[i] > 0) sub += fromPot[i] >= cents ? ' · paid from money put away' : ` · ${fmt(fromPot[i], false)} from money put away`
         items.push({
           key: `exp-${exp.id}-${d}`, date: d, name: exp.name, mark: isLayby ? 'bnpl' : isEstimate ? 'estimate' : 'fixed',
-          amountCents: cents, estimate: open, sub, progress,
+          amountCents: cents, fromPotCents: fromPot[i], estimate: open, sub, progress,
           needs: open && d < t, needsText: 'not confirmed',
           action: open && (inRows || cd) ? { label: 'Confirm', run: inRows ? () => setRwEst(exp.id) : () => openVar(cd) } : undefined,
           donePill: isEstimate && ov && c.startDate <= t ? '✓' : undefined,
@@ -2638,7 +2645,7 @@ export default function Dashboard({ userId, accountId, variant, onForecast, onCr
       const its = items.filter(i => i.mark === mark && !i.isIn)
       if (!its.length) return null
       const names = [...new Set(its.map(i => i.name))]
-      return { key: type, type, name, cents: its.reduce((sum, i) => sum + i.amountCents, 0), onOpen,
+      return { key: type, type, name, cents: its.reduce((sum, i) => sum + outOfAccount(i), 0), onOpen,
         sub: type === 'card' ? its[0].sub ?? '' : names.slice(0, 3).join(' · ') + (names.length > 3 ? ` + ${names.length - 3} more` : '') }
     }
     const cardItem = items.find(i => i.mark === 'credit')

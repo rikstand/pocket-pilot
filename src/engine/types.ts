@@ -293,6 +293,10 @@ export interface CycleResult {
   // Kept back from the card this cycle for a later payday (0 unless the card
   // looks ahead). The account closes this much above the floor.
   creditKeptCents: number
+  // What money put away paid towards each expense this cycle (expense id →
+  // cents). The account pays only the rest; screens that list the expense
+  // use this so the bill isn't counted twice (2 Dec 2026).
+  potPaidCents: Record<string, number>
 
   committedClosingBalanceCents: number
   potentialClosingBalanceCents: number
