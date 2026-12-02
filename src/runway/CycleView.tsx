@@ -63,6 +63,8 @@ interface Props {
   // The card plan takes whatever's spare (8c-2): the extra this cycle, the day
   // it goes, and any part held back for a later payday.
   cardLine: { cents: number; name: string; date?: string; keptCents?: number; keptFor?: string | null } | null
+  // Paydays ahead that end under the floor (8d): one row each under Needs you.
+  paydays?: { key: string; payDate: string; warn: string; onOpen: () => void }[]
   runway: Runway
   items: DayItem[]
   budgets: BudgetRow[]
@@ -304,10 +306,22 @@ export default function CycleView(p: Props) {
 
       {tab === 'type' ? <div className="rw-bytype">{p.byType}</div> : (
         <>
-          {needs.length > 0 && (
+          {needs.length + (p.paydays?.length ?? 0) > 0 && (
             <>
-              <div role="heading" aria-level={2} className="rw-dl needs">Needs you<b>{needs.length}</b><span>this cycle</span></div>
-              <div className="rw-group">{needs.map(i => row(i, 'needs'))}</div>
+              <div role="heading" aria-level={2} className="rw-dl needs">Needs you<b>{needs.length + (p.paydays?.length ?? 0)}</b><span>{p.paydays?.length ? 'coming up' : 'this cycle'}</span></div>
+              <div className="rw-group">
+                {needs.map(i => row(i, 'needs'))}
+                {p.paydays?.map(d => (
+                  // The row's own button, and Options beside it, never inside it.
+                  <div key={d.key} className="rw-row needs">
+                    <button type="button" className="rw-row-main" onClick={d.onOpen}>
+                      <div className="rw-tx"><div className="rw-row-name">Pay {short(d.payDate)}</div>
+                        <div className="rw-sub"><span className="rw-warn">Ends {d.warn}</span></div></div>
+                    </button>
+                    <button type="button" className="rw-mini sec" aria-label={`Options · pay ${short(d.payDate)}`} onClick={d.onOpen}>Options</button>
+                  </div>
+                ))}
+              </div>
             </>
           )}
 

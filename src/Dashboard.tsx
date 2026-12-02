@@ -28,7 +28,7 @@ import {
   dueDateInCycle, committedPlanCheck, confirmedPaymentsFrom, predictedBalanceOn,
   planModeOf, isMonthlyCard,
 } from './lib/creditSchedule'
-import { loadForecast, projectFromRows, cardWithPlanOn, cycleTickLabel, cycleDateLabel, baseYearOf, baselineChecks, previewBudgetChange, toEngineExpenses, toEngineIncome } from './lib/forecast'
+import { loadForecast, projectFromRows, billPromptsFromRows, cardWithPlanOn, cycleTickLabel, cycleDateLabel, baseYearOf, baselineChecks, previewBudgetChange, toEngineExpenses, toEngineIncome } from './lib/forecast'
 import type { ForecastResult } from './lib/forecast'
 import { savedSoFarCents, potToday } from './lib/savings'
 import { bnplPayments } from './lib/bnpl'
@@ -40,6 +40,7 @@ import { budgetAmountForCycle, cycleEndAt, nextCycleFor } from './engine/engine'
 import type { CycleRule } from './engine/engine'
 import type { Frequency } from './engine/types'
 import { parseDate, formatDate, addDays } from './engine/dates'
+import { dateLocale } from './lib/dateFormat'
 import { byOldest, versionForDate } from './lib/versions'
 import { ExpenseIcon, guessIcon } from './lib/icons'
 import { useViewport } from './lib/useViewport'
@@ -54,6 +55,8 @@ import CatchUpSheet from './runway/CatchUpSheet'
 import ForecastPage, { type ForecastPoint } from './runway/ForecastPage'
 import CardSheet, { type CardMode } from './runway/CardSheet'
 import SavingsSheet from './runway/SavingsSheet'
+import PaydaySheet from './runway/PaydaySheet'
+import { paydayPrompts, shortText, type PaydayPrompt } from './runway/paydays'
 import { ItemSheet, itemFor } from './runway/ItemsPage'
 import { buildRunway, type RunwayEvent } from './runway/runwaySeries'
 import { budgetHistory, budgetFlag } from './runway/budgetHistory'
@@ -214,6 +217,10 @@ export default function Dashboard({ userId, accountId, variant, onForecast, onCr
   // The card's sheet in the new look (Journey 1), on what the cycle needs.
   const [rwCard,             setRwCard]             = useState<CardMode | null>(null)
   const [rwSav,              setRwSav]              = useState<string | null>(null)   // savings sheet (release 6)
+  const [rwDay,              setRwDay]              = useState<string | null>(null)   // a payday under the floor (8d)
+  // Paydays ahead under the floor, worked out once per forecast (billPrompts
+  // runs the forecast many times).
+  const paydayCache = useRef<{ rows: ForecastResult; floor: number; v: PaydayPrompt[] } | null>(null)
   const [rwEst,              setRwEst]              = useState<string | null>(null)   // confirm an estimate (release 7)
   const [rwOne,              setRwOne]              = useState<{ id: string; isIncome: boolean } | null>(null)   // a one-off (release 7)
   const [closeVarActuals,  setCloseVarActuals]  = useState<Record<string, string>>({})
@@ -2763,8 +2770,15 @@ export default function Dashboard({ userId, accountId, variant, onForecast, onCr
     // nothing is stored after it. Anything else needs repairing first.
     const canCatchUp = missed.length > 0 && !!missed[0].id
       && !rawStoredCycles.some((x: any) => x.start_date > missed[0].startDate)
+    // Paydays ahead that end under the floor, on this cycle only (8d).
+    const onNow = status === 'now' && !isForecast && activeIdx === currentIdx && !!forecastRows
+    if (onNow && (paydayCache.current?.rows !== forecastRows || paydayCache.current?.floor !== floorCents))
+      paydayCache.current = { rows: forecastRows!, floor: floorCents, v: paydayPrompts(billPromptsFromRows(forecastRows!, floorCents, forecastRows!.cycles.length)) }
+    const paydays = onNow ? paydayCache.current?.v ?? [] : []
+    const openDay = paydays.find(pd => pd.cycleStart === rwDay)
     return (<>
       <CycleView
+        paydays={paydays.map(pd => ({ key: pd.cycleStart, payDate: pd.payDate, warn: shortText(pd.closingCents, floorCents, money), onOpen: () => setRwDay(pd.cycleStart) }))}
         start={activeCycle.startDate} end={activeCycle.endDate} today={today()}
         payDate={nextCycleStartDate} payName={primaryIncome?.name ?? cycleIncome?.name ?? 'Pay'}
         floorCents={floorCents} closingCents={activeCycle.committedClosingBalanceCents}
@@ -2816,6 +2830,10 @@ export default function Dashboard({ userId, accountId, variant, onForecast, onCr
           floorCents={floorCents} today={t} dueDate={creditDueDate} paidCents={creditState === 'paid' ? creditPaidCents : null}
           predictedTodayCents={isCurrentCycle ? predictedCardToday() : null} sym={sym} money={money}
           onPlan={onCredit} onClose={() => setRwCard(null)} /></SheetGuard>
+      )}
+      {openDay && forecastRows && (
+        <PaydaySheet day={openDay} rows={forecastRows} accountId={accountId} floorCents={floorCents} money={money}
+          short={(x: string) => parseDate(x).toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short' })} onClose={() => setRwDay(null)} />
       )}
       {rwSav && (<SheetGuard onClose={() => setRwSav(null)}>
         <SavingsSheet accountId={accountId} goalId={rwSav} rows={forecastRows} cycleStart={activeCycle.startDate} onClose={() => setRwSav(null)} /></SheetGuard>

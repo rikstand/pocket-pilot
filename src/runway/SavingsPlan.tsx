@@ -3,17 +3,16 @@ import SheetGuard from './SheetGuard'
 import Sheet, { reportError } from './Sheet'
 import { useAccount } from '../lib/AccountContext'
 import { moneyFormatter, currencySymbol } from '../lib/money'
-import { loadForecast, projectFromRows, billPromptsFromRows, toEngineExpenses, type ForecastResult } from '../lib/forecast'
+import { loadForecast, projectFromRows, toEngineExpenses, type ForecastResult } from '../lib/forecast'
 import { heldToday, potToday } from '../lib/savings'
 import {
-  confirmSavingsContribution, unconfirmSavingsContribution, createSavingsGoal, createBillPot, deleteSavingsGoal,
-  acceptDip, clearAcceptedDip, setCreditExtraOverride, clearCreditExtraOverride,
+  confirmSavingsContribution, unconfirmSavingsContribution, createSavingsGoal, deleteSavingsGoal,
 } from '../lib/repository'
 import { parseDate, formatDate, addDays } from '../engine/dates'
 import { notifyDataChanged, useDataChanged } from '../lib/dataEvents'
 import { useToast } from './toastContext'
 import Preview from './Preview'
-import { Segmented, TextField } from './controls'
+import { TextField } from './controls'
 import SavingsSheet from './SavingsSheet'
 import { saveDraft } from '../lib/savingsSave'
 import { DateChips } from './controls'
@@ -28,17 +27,11 @@ import { FitsQ } from './Terms'
  *
  *   Needs you              a goal behind its date (release 6b); a payday
  *                          the goals' set-asides take under the floor
- *                          (release 6b); an expense ahead that takes a
- *                          payday under the floor (the engine's
- *                          billPrompts), with Options
+ *                          (release 6b). A payday an expense takes under
+ *                          the floor is on Cycle (8d, PaydaySheet)
  *   Set aside so far       and this cycle's total, with Mark all set aside
  *   Goals                  saving up
  *   Put away for expenses  pots for an expense
- *
- * The options for an expense are only the ones that change something, as the
- * engine decides: put money away (when that fixes the payday), the card pays
- * less that cycle (when there's an extra to pay less of), or pay it on the
- * day and let that payday dip.
  */
 
 const NUM_CYCLES = 27
@@ -66,7 +59,7 @@ function Body({ rows, accountId, floorCents, fmt, sym }: {
   const toast = useToast()
   const money = (c: number) => (c < 0 ? '−' : '') + fmt(Math.abs(c), false)
   const short = (d: string) => parseDate(d).toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short' })
-  const [open, setOpen] = useState<{ kind: 'goal' | 'prompt' | 'add' | 'dip'; id?: string } | null>(null)
+  const [open, setOpen] = useState<{ kind: 'goal' | 'add' | 'dip'; id?: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const c0 = rows.cycles[0]
   const active = rows.savingsGoalRows.filter((g: any) => g.is_active !== false && (g.status ?? 'active') === 'active')
@@ -87,12 +80,8 @@ function Body({ rows, accountId, floorCents, fmt, sym }: {
   const total = active.reduce((s: number, g: any) => s + have(g), 0)
   const thisCycle = dueNow.reduce((s: number, g: any) => s + lineOf(g), 0)
 
-  // One row per expense: its first payday under the floor.
-  const prompts = useMemo(() => {
-    const all = billPromptsFromRows(rows, floorCents, NUM_CYCLES)
-    return all.filter((p, i) => all.findIndex(q => q.expenseId === p.expenseId) === i)
-  }, [rows, floorCents])
-  const prompt = prompts.find(p => p.expenseId === open?.id)
+  // A payday an expense takes under the floor shows on Cycle now, one row per
+  // payday (8d, 2 Dec 2026), not one per expense here.
 
   // Each goal's "saved by" as the forecast has it, against its date (release 6b).
   const status = useMemo(() => new Map(goals.map((g: any) => {
@@ -105,7 +94,7 @@ function Body({ rows, accountId, floorCents, fmt, sym }: {
   const without = useMemo(() => projectFromRows({ ...rows, savingsGoalRows: rows.savingsGoalRows.filter((g: any) => g.expense_id) }, floorCents, rows.cycles.length), [rows])
   const projected = useMemo(() => projectFromRows(rows, floorCents, rows.cycles.length), [rows])
   const dipK = useMemo(() => goals.length ? savingsDip(projected, without, floorCents) : -1, [projected, without])
-  const needs = prompts.length + late.length + (dipK >= 0 ? 1 : 0)
+  const needs = late.length + (dipK >= 0 ? 1 : 0)
 
   async function markAll() {
     if (busy || !todo.length) return
@@ -164,17 +153,6 @@ function Body({ rows, accountId, floorCents, fmt, sym }: {
               </button>
               <button type="button" className="rw-mini sec" aria-label="Options · that payday" onClick={() => setOpen({ kind: 'dip' })}>Options</button>
             </div>) })()}
-          {prompts.map(p => (
-            // Cycle's structure: the row's own button, and Options beside it, never inside it.
-            <div key={p.expenseId} className="rw-row needs">
-              <button type="button" className="rw-row-main" onClick={() => setOpen({ kind: 'prompt', id: p.expenseId })}>
-                <span className="rw-savmark" aria-hidden="true" style={{ opacity: .45 }} />
-                <div className="rw-tx"><div className="rw-row-name">{p.name} · {money(p.billCents)}</div>
-                  <div className="rw-sub"><span className="rw-warn">{short(p.dueDates[0])} · {p.closingCents < 0 ? `${money(-p.closingCents)} overdrawn` : `${money(p.shortCents)} under your floor`} before pay {short(shift(p.cycleEnd, 1))}</span></div></div>
-              </button>
-              <button type="button" className="rw-mini sec" aria-label={`Options · ${p.name}`} onClick={() => setOpen({ kind: 'prompt', id: p.expenseId })}>Options</button>
-            </div>
-          ))}
         </div>
       </>}
 
@@ -196,7 +174,6 @@ function Body({ rows, accountId, floorCents, fmt, sym }: {
       </>}
 
       {open?.kind === 'goal' && open.id && <SheetGuard onClose={() => setOpen(null)}><SavingsSheet accountId={accountId} goalId={open.id} rows={rows} onClose={() => setOpen(null)} /></SheetGuard>}
-      {open?.kind === 'prompt' && prompt && <OptionsSheet prompt={prompt} rows={rows} accountId={accountId} floorCents={floorCents} money={money} short={short} onClose={() => setOpen(null)} />}
       {open?.kind === 'add' && <SheetGuard onClose={() => setOpen(null)}><AddGoalSheet accountId={accountId} rows={rows} floorCents={floorCents} sym={sym} money={money} short={short} onClose={() => setOpen(null)} /></SheetGuard>}
       {open?.kind === 'dip' && dipK >= 0 && <SheetGuard onClose={() => setOpen(null)}><DipSheet k={dipK} rows={rows} base={projected} without={without} goals={goals} have={have} accountId={accountId} floorCents={floorCents} money={money} short={short} onClose={() => setOpen(null)} /></SheetGuard>}
     </div>
@@ -204,90 +181,6 @@ function Body({ rows, accountId, floorCents, fmt, sym }: {
 }
 
 /* ── an expense ahead: only the options that change something ── */
-function OptionsSheet({ prompt: p, rows, accountId, floorCents, money, short, onClose }: {
-  prompt: ReturnType<typeof billPromptsFromRows>[number]; rows: ForecastResult; accountId: string; floorCents: number
-  money: (c: number) => string; short: (d: string) => string; onClose: () => void
-}) {
-  const toast = useToast()
-  const [busy, setBusy] = useState(false)
-  const card = rows.creditCard
-  const ways = [
-    ...(p.setAside ? [{ value: 'away' as const, label: 'Put money away' }] : []),
-    ...(p.cardCanReduceCents > 0 && card ? [{ value: 'card' as const, label: 'Card pays less' }] : []),
-    { value: 'day' as const, label: 'Pay it on the day' },
-  ]
-  const [w, setW] = useState<'away' | 'card' | 'day'>(ways[0].value)
-  const k = rows.cycles.findIndex(c => c.startDate === p.cycleStart)
-  const N = Math.min(rows.cycles.length, k + 5)
-  const base = useMemo(() => projectFromRows(rows, floorCents, rows.cycles.length), [rows])
-  const pot = useMemo(() => p.setAside ? projectFromRows({ ...rows, savingsGoalRows: [...rows.savingsGoalRows, {
-    id: '__pot', account_id: accountId, expense_id: p.expenseId, name: p.name, target_cents: 0, per_cycle_cents: 0, cycles_total: 0,
-    start_cycle_start: rows.cycles[0].startDate, status: 'active', is_active: true }] }, floorCents, rows.cycles.length) : null, [rows])
-  const extraNow = rows.cycles[k]?.creditExtraCents ?? 0
-  const cardLess = Math.min(p.cardCanReduceCents, extraNow)
-  const cut = useMemo(() => card && cardLess > 0 ? projectFromRows({ ...rows, creditOverrideRows: [
-    ...(rows.creditOverrideRows ?? []).filter((o: any) => o.cycle_start !== p.cycleStart),
-    { credit_account_id: card.id, account_id: accountId, cycle_start: p.cycleStart, extra_cents: extraNow - cardLess, choice: 'extra' }] }, floorCents, rows.cycles.length) : null, [rows])
-  const interest = (x: typeof base) => x.reduce((s, c) => s + (c.creditInterestCents ?? 0), 0)
-  const clearIdx = (x: typeof base) => x.findIndex(c => c.creditOpeningBalanceCents > 0 && c.creditClosingBalanceCents <= 0)
-  const chosen = w === 'away' ? pot! : w === 'card' ? cut! : base
-  const payDay = short(shift(p.cycleEnd, 1))
-  const later = clearIdx(chosen) >= 0 && clearIdx(base) >= 0 ? clearIdx(chosen) - clearIdx(base) : 0
-  const more = interest(chosen) - interest(base)
-  const firstAway = p.setAside?.firstCycleCents ?? 0
-
-  async function go() {
-    if (busy) return
-    setBusy(true)
-    try {
-      if (w === 'away') {
-        const g = await createBillPot(accountId, { expense_id: p.expenseId, name: p.name, start_cycle_start: rows.cycles[0].startDate })
-        toast(`Putting money away for ${p.name}`, { undo: async () => { await deleteSavingsGoal(g.id); notifyDataChanged() } })
-      } else if (w === 'card' && card) {
-        const was = (rows.creditOverrideRows ?? []).find((o: any) => o.cycle_start === p.cycleStart)
-        await setCreditExtraOverride(card.id, accountId, p.cycleStart, extraNow - cardLess)
-        toast(`The card pays ${money(cardLess)} less that cycle`, { undo: async () => {
-          was ? await setCreditExtraOverride(card.id, accountId, p.cycleStart, was.extra_cents, was.choice) : await clearCreditExtraOverride(card.id, p.cycleStart); notifyDataChanged() } })
-      } else {
-        await acceptDip(accountId, p.expenseId, p.cycleStart)
-        toast(`${p.name}: paid on the day. ${payDay} stays marked on Forecast.`, { undo: async () => { await clearAcceptedDip(p.expenseId, p.cycleStart); notifyDataChanged() } })
-      }
-      notifyDataChanged(); onClose()
-    } catch (e: any) { reportError('That wasn’t saved.', e) }
-    finally { setBusy(false) }
-  }
-
-  const left = chosen[k]?.committedClosingBalanceCents ?? 0
-  return (
-    <Sheet onClose={onClose} busy={busy}>
-      <div className="rw-grab" />
-      <div className="rw-sh-h"><div className="rw-sh-t"><span className="rw-savmark" aria-hidden="true" /><div>
-        <h2 className="rw-sheet-title">{p.name}</h2>
-        <div className="rw-sd">{money(p.billCents)} on {short(p.dueDates[0])} · from Expenses</div></div></div>
-        <button type="button" className="rw-x" aria-label="Close" onClick={onClose}>×</button></div>
-      {ways.length > 1 && <Segmented value={w} onChange={setW} options={ways} />}
-      <div className="rw-result" style={{ padding: '10px 2px 2px' }}>
-        {w === 'away' && <><b>About {money(firstAway)} a cycle</b> from now · {payDay} {left >= floorCents ? `stays at ${money(left)}` : `comes to ${money(left)}`}
-          {later > 0 && <> · the card gets less each cycle, so it clears {later} pay{later > 1 ? 's' : ''} later: <b>{money(more)} more card interest</b></>}</>}
-        {w === 'card' && <><b>{money(cardLess)} less</b> on the card that cycle · {payDay} {left >= floorCents ? `stays at ${money(left)}` : `comes to ${money(left)}`}
-          {more > 0 && <> · <b>{money(more)} more card interest</b></>}</>}
-        {w === 'day' && (p.closingCents < 0
-          ? <><span className="rw-u">{money(-p.closingCents)} overdrawn</span> before pay {payDay}. Nothing changes before then.</>
-          : <>{payDay} dips <b>{money(p.shortCents)}</b> into your floor. Nothing changes before then.</>)}
-      </div>
-      <Preview nowCents={base.slice(0, N).map(c => c.committedClosingBalanceCents)} newCents={chosen.slice(0, N).map(c => c.committedClosingBalanceCents)}
-        payDates={base.slice(0, N).map(c => shift(c.endDate, 1))} floorCents={floorCents} money={money} />
-      {!p.setAside && <div className="rw-hint">Putting money away isn’t offered: spreading it over the cycles before then wouldn’t keep {payDay} above your floor without taking an earlier payday under it.</div>}
-      {p.setAside && !(p.cardCanReduceCents > 0 && card) && card && <div className="rw-hint">Paying the card less that cycle isn’t offered: there’s no extra payment that cycle to pay less of.</div>}
-      <div className="rw-ctas">
-        <button type="button" className="rw-cta sec" onClick={onClose}>Not now</button>
-        <button type="button" className="rw-cta" disabled={busy} onClick={go}>{busy ? 'Saving…'
-          : w === 'away' ? `Put money away` : w === 'card' ? `Pay ${money(cardLess)} less` : `Pay it on the day${p.closingCents < 0 ? ' anyway' : ''}`}</button>
-      </div>
-    </Sheet>
-  )
-}
-
 /* ── + Goal: saving with nothing to buy (things to buy start on the Wishlist) ── */
 /* ── New goal: the goal sheet's controls (release 6b). It starts next cycle and
  * opens at the earliest "saved by" that fits; every new goal gets a date. ── */

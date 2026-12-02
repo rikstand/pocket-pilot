@@ -918,6 +918,8 @@ button.rw-row:not(:disabled):active, .rw-row:has(> .rw-row-main:active) { backgr
 .rw .rw-ok { color: var(--rw-good); font-weight: 650; }
 .rw .rw-result { font: var(--rw-text-body); color: var(--rw-ink); padding: 0 2px; }
 .rw .rw-result b { font-weight: 700; }
+.rw .rw-result .rw-warn { color: var(--rw-near-floor-text); }
+.rw .rw-result .rw-u { color: var(--rw-under-floor); }
 /* A row that opens in place: the chevron turns down, the detail sits under it. */
 .rw .rw-turn { transition: transform .15s; display: inline-block; }
 .rw .rw-turn.on { transform: rotate(90deg); }
