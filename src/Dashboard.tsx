@@ -2474,6 +2474,7 @@ export default function Dashboard({ userId, accountId, variant, onForecast, onCr
     const t = today()
     const items: DayItem[] = []
     const events: RunwayEvent[] = []
+    const potUsed: { expenseId: string; date: string; cents: number }[] = []   // what money put away paid, by day
     const estMap = new Map<string, { id: string; name: string; cents: number; first: string; how: string }>()
     const cardFor = (pred: (cd: any) => boolean) => [...incomeCards, ...fixedCards, ...varCards].find(pred)
     // The new look opens the item sheet for this cycle, when the forecast knows it.
@@ -2520,6 +2521,7 @@ export default function Dashboard({ userId, accountId, variant, onForecast, onCr
       // the account, as in the forecast. Without this the bill and the
       // set-aside both came off the runway (Rick, 2 Dec 2026).
       const fromPot = splitPotCover(occs.map(amountOn), c.potPaidCents?.[exp.id] ?? 0)
+      occs.forEach((d: string, i: number) => { if (fromPot[i] > 0) potUsed.push({ expenseId: exp.id, date: d, cents: fromPot[i] }) })
       occs.forEach((d: string, i: number) => {
         const cents = amountOn(d, i)
         events.push({ date: d, cents: -(cents - fromPot[i]), name: exp.name })
@@ -2644,6 +2646,27 @@ export default function Dashboard({ userId, accountId, variant, onForecast, onCr
       }
     })
 
+    // Money put away for expenses, day by day (v2, signed off 2 Dec 2026):
+    // what each pot held at the start, plus this cycle's set-aside on the
+    // first day, less what it paid on each expense's day. One series per pot.
+    const potBand = (() => {
+      const days: string[] = []
+      for (let d = c.startDate; d <= c.endDate; d = formatDate(addDays(parseDate(d), 1))) days.push(d)
+      const pots = (savingsGoals as any[]).filter(g => g.expense_id && (g.status ?? 'active') === 'active' && g.is_active !== false)
+      const series = pots.map(g => {
+        let held = c.potHeldStartCents?.[g.id] ?? 0
+        const pts = [held]
+        const line = (c.savingsLines ?? []).find((l: any) => l.goalId === g.id)?.amountCents ?? 0
+        for (const d of days) {
+          if (d === c.startDate) held += line
+          held -= potUsed.filter(u => u.expenseId === g.expense_id && u.date === d).reduce((x, u) => x + u.cents, 0)
+          pts.push(Math.max(0, held))
+        }
+        return { name: g.name ?? rawExpenses.find((e: any) => e.id === g.expense_id)?.name ?? 'Expense', cents: pts }
+      }).filter(x => x.cents.some(v => v >= 100))
+      return series.length ? series : null
+    })()
+
     const runway = buildRunway({
       start: c.startDate, end: c.endDate, today: t, openingCents: c.openingBalanceCents, events,
       budgets: budgetCards.map(cd => ({
@@ -2685,7 +2708,7 @@ export default function Dashboard({ userId, accountId, variant, onForecast, onCr
     const pace = t < c.startDate ? 0 : t > c.endDate ? 1
       : (Math.round((parseDate(t).getTime() - parseDate(c.startDate).getTime()) / 86400000) + 1) / n
 
-    return { items, budgets, runway, events,
+    return { items, budgets, runway, events, potBand,
       cardLine: spareCard ? { cents: creditExtraCents, name: rawCredit?.name ?? 'your card', date: creditDueDate ?? c.endDate,
         keptCents: c.creditKeptCents ?? 0, keptFor: keptFor(activeIdx) } : null,
       committed, estimates, pace, spare: spareCard, inRows }
@@ -2782,7 +2805,7 @@ export default function Dashboard({ userId, accountId, variant, onForecast, onCr
         start={activeCycle.startDate} end={activeCycle.endDate} today={today()}
         payDate={nextCycleStartDate} payName={primaryIncome?.name ?? cycleIncome?.name ?? 'Pay'}
         floorCents={floorCents} closingCents={activeCycle.committedClosingBalanceCents}
-        cardLine={d.cardLine} runway={d.runway} items={d.items} budgets={d.budgets}
+        cardLine={d.cardLine} potBand={d.potBand} runway={d.runway} items={d.items} budgets={d.budgets}
         showClose={!isForecast && missed.length === 0 && (status === 'overdue' || (status === 'now' && today() === activeCycle.endDate))}
         closePaused={missed.length > 0 && !canCatchUp ? missed.length : undefined}
         catchUp={canCatchUp ? { count: missed.length, from: missed[0].startDate, to: missed[missed.length - 1].endDate, onOpen: () => setRwCatchOpen(true) } : undefined}

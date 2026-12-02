@@ -297,6 +297,9 @@ export interface CycleResult {
   // cents). The account pays only the rest; screens that list the expense
   // use this so the bill isn't counted twice (2 Dec 2026).
   potPaidCents: Record<string, number>
+  // What each pot (savings goal id) held at the start of this cycle, before
+  // this cycle's set-aside: the runway's put-away band starts here.
+  potHeldStartCents: Record<string, number>
 
   committedClosingBalanceCents: number
   potentialClosingBalanceCents: number

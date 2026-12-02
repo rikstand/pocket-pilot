@@ -296,6 +296,12 @@ body.is-runway #root { border-inline: none; }
 /* The card's share on "whatever's spare" (band A, 1 Dec 2026): runway and Forecast. */
 .rw-band { fill: color-mix(in srgb, var(--rw-credit) 26%, transparent); }
 .rw-band-edge { fill: none; stroke: var(--rw-credit); stroke-width: 1.2; stroke-linejoin: round; }
+/* Money put away for expenses (v2, 2 Dec 2026): hatched grey above the line. */
+.rw-legend i.pa { border-top: 0; width: 14px; height: 8px; border-radius: 2px; border: 1px solid color-mix(in srgb, var(--rw-ink) 35%, transparent);
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--rw-ink) 28%, transparent) 0 2px, transparent 2px 5px); }
+.rw-pa-read { margin: 6px 0 0; padding: 7px 10px; border-radius: var(--rw-radius-sm, 8px); background: color-mix(in srgb, var(--rw-ink) 5%, transparent);
+  font: var(--rw-text-sub); color: var(--rw-muted); }
+.rw-pa-read b { color: var(--rw-ink); font-weight: 650; }
 
 /* Segmented control: grey track, selected option white. The only one. */
 .rw-seg { display: flex; margin: 12px var(--rw-space-3) 0; background: var(--rw-surface-2); border-radius: 11px; padding: 3px; gap: 2px; box-shadow: inset 0 0 0 1px var(--rw-control-edge); }

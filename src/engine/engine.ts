@@ -457,6 +457,7 @@ function projectOnce(input: CycleInput, keepAfter: number[] | null): CycleResult
 
   for (let i = 0; i < numCycles; i++) {
     const potPaidCents: Record<string, number> = {}   // what money put away paid, per expense
+    const potHeldStartCents: Record<string, number> = { ...potHeld }   // per pot, before this cycle's set-aside
     const cycleEnd = run[i].end
     // How pay repeats in this cycle — a budget that repeats the same way is
     // its full amount per cycle.
@@ -657,7 +658,7 @@ function projectOnce(input: CycleInput, keepAfter: number[] | null): CycleResult
       savingsTotalCents, savingsLines, savingsPaidBillsCents,
       creditOpeningBalanceCents, creditAssumedSpendCents, creditInterestCents,
       creditMinimumCents, creditExtraCents, creditPaymentCents,
-      creditClosingBalanceCents, creditSpareCents, creditUsesSpare, creditKeptCents, potPaidCents,
+      creditClosingBalanceCents, creditSpareCents, creditUsesSpare, creditKeptCents, potPaidCents, potHeldStartCents,
       committedClosingBalanceCents, potentialClosingBalanceCents,
       safetyFloorCents,
       breachesFloor: underFloor(committedClosingBalanceCents, safetyFloorCents),

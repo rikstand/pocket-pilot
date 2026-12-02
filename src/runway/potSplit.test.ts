@@ -20,6 +20,8 @@ describe('the forecast says what money put away paid', () => {
   it('$436 put away, $216 more this pay: the $652 bill is paid in full from it', () => {
     expect(out.savingsLines.find(l => l.goalId === 'pot')?.amountCents).toBe(21600)
     expect(out.potPaidCents.ins).toBe(65200)
+    // The runway's put-away band starts from what was held before this pay (v2).
+    expect(out.potHeldStartCents.pot).toBe(43600)
   })
   it('so the account pays $216 (the set-aside), not $216 and $652', () => {
     expect(out.openingBalanceCents + 474400 - out.committedClosingBalanceCents).toBe(21600)

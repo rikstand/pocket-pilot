@@ -65,6 +65,9 @@ interface Props {
   cardLine: { cents: number; name: string; date?: string; keptCents?: number; keptFor?: string | null } | null
   // Paydays ahead that end under the floor (8d): one row each under Needs you.
   paydays?: { key: string; payDate: string; warn: string; onOpen: () => void }[]
+  // Money put away for expenses, one series per expense: the cycle's start,
+  // then the end of each day (v2, signed off 2 Dec 2026).
+  potBand?: { name: string; cents: number[] }[] | null
   runway: Runway
   items: DayItem[]
   budgets: BudgetRow[]
@@ -296,7 +299,7 @@ export default function CycleView(p: Props) {
       <div className="rw-runway">
         <RunwayChart runway={runway} todayIdx={todayIdx} ended={p.ended} floorCents={p.floorCents} items={p.items}
           band={p.cardLine && p.cardLine.cents > 0 && p.cardLine.date ? { date: p.cardLine.date, cents: p.cardLine.cents, name: p.cardLine.name } : null}
-          money={money} onDot={jump} />
+          potBand={p.potBand ?? null} money={money} onDot={jump} />
       </div>
 
       <div className="rw-seg">
@@ -427,9 +430,10 @@ export default function CycleView(p: Props) {
 /* ── the runway chart: one line, your balance each day ─────────────────
  * Solid up to today, dotted after. Floor dashed. The line is always mint and
  * never changes colour; warnings come only from the dots. */
-function RunwayChart({ runway, todayIdx, ended, floorCents, items, band, money, onDot }: {
+function RunwayChart({ runway, todayIdx, ended, floorCents, items, band, potBand, money, onDot }: {
   runway: Runway; todayIdx: number; ended: boolean; floorCents: number; items: DayItem[]
   band: { date: string; cents: number; name: string } | null
+  potBand: { name: string; cents: number[] }[] | null
   money: (c: number) => string; onDot: (date: string) => void
 }) {
   const W = 300, H = 144, X1 = W - 10, T = 20, B = H - 20
@@ -444,13 +448,19 @@ function RunwayChart({ runway, todayIdx, ended, floorCents, items, band, money, 
   const bandAt0 = band ? runway.days.indexOf(band.date) : -1
   const bandAt = bandAt0 >= 0 && bandAt0 <= n - 2 ? bandAt0 : -1
   const ghost = bandAt >= 0 ? pts.map((c, k) => (k > bandAt ? c + band!.cents : c)) : null
-  const ax = moneyAxis(Math.min(...pts, floorCents, 0), Math.max(...pts, ...(ghost ?? []), floorCents))
+  // Money put away sits in savings, so its band goes above the line, on top
+  // of the card's share when there is one. Hatched grey, not teal.
+  const held = potBand ? pts.map((_, k) => potBand.reduce((s, x) => s + (x.cents[k] ?? 0), 0)) : null
+  const potTop = held ? (ghost ?? pts).map((c, k) => c + held[k]) : null
+  const ax = moneyAxis(Math.min(...pts, floorCents, 0), Math.max(...pts, ...(ghost ?? []), ...(potTop ?? []), floorCents))
   const mn = ax.mn, mx = ax.mx
   const X0 = axisX0(ax.lines.map(money))
   const X = (k: number) => X0 + k * (X1 - X0) / n
   const Y = (c: number) => B - (c - mn) / (mx - mn) * (B - T)
   const xy = (arr: number[]) => arr.slice(bandAt).map((c, k) => `${X(bandAt + k)},${Y(c)}`)
   const bandTop = ghost ? xy(ghost) : [], bandFoot = ghost ? xy(pts) : []
+  const at = (arr: number[]) => arr.map((c, k) => `${X(k)},${Y(c)}`)
+  const paTop = potTop ? at(potTop).join(' ') : '', paFoot = potTop ? at(ghost ?? pts).reverse().join(' ') : ''
   const solidTo = ended ? n : todayIdx + 1                       // point index of the end of today
   const line = (from: number, to: number) => pts.slice(from, to + 1).map((c, k) => `${X(from + k)},${Y(c)}`).join(' ')
   const below0 = pts.some(c => c < 0)
@@ -488,6 +498,12 @@ function RunwayChart({ runway, todayIdx, ended, floorCents, items, band, money, 
           <text x={X0 - 5} y={Y(v) + 3.5} fontSize="9" textAnchor="end" fill="var(--rw-muted)">{money(v)}</text>
         </g>)}
         <polygon points={`${line(0, n)} ${X(n)},${B} ${X0},${B}`} fill="var(--rw-line)" opacity=".07" />
+        {potTop && <>
+          <defs><pattern id="rw-pa-hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <rect width="2" height="5" fill="var(--rw-ink)" opacity=".28" /></pattern></defs>
+          <polygon points={`${paTop} ${paFoot}`} fill="url(#rw-pa-hatch)" />
+          <polyline points={paTop} fill="none" stroke="var(--rw-ink)" strokeOpacity=".45" strokeDasharray="3 2" />
+        </>}
         {ghost && <>
           <polygon className="rw-band" points={`${bandTop.join(' ')} ${bandFoot.reverse().join(' ')}`} />
           <polyline className="rw-band-edge" points={bandTop.join(' ')} />
@@ -520,7 +536,7 @@ function RunwayChart({ runway, todayIdx, ended, floorCents, items, band, money, 
           )
         })}
         {/* The last amount, at the size of the side amounts, above the last dot. */}
-        <text x={X(n) - 7} y={Math.min(Y(pts[n]), Y(pts[n - 1]), ghost ? Y(ghost[n]) : Infinity) - 7} fontSize="9" fontWeight="600" textAnchor="end"
+        <text x={X(n) - 7} y={Math.min(Y(pts[n]), Y(pts[n - 1]), ghost ? Y(ghost[n]) : Infinity, potTop ? Y(potTop[n]) : Infinity) - 7} fontSize="9" fontWeight="600" textAnchor="end"
           fill={overdrawn(pts[n]) ? 'var(--rw-under-floor)' : underFloor(pts[n], floorCents) ? 'var(--rw-near-floor-text)' : 'var(--rw-ink)'}>{money(pts[n])}</text>
         {scrub != null && (() => {
           const sx = X(scrub + 1), left = scrub > n / 2
@@ -548,10 +564,18 @@ function RunwayChart({ runway, todayIdx, ended, floorCents, items, band, money, 
           </text>
         ))}
       </svg>
+      {held && potBand && (() => {
+        // Drag to read any day; otherwise today (or the last day).
+        const i = scrub ?? (todayIdx >= 0 ? todayIdx : n - 1)
+        const parts = potBand.filter(x => (x.cents[i + 1] ?? 0) >= 100)
+        return <div className="rw-pa-read"><b>{day(runway.days[i])} · {money(pts[i + 1])}</b>
+          {held[i + 1] >= 100 ? <span> · put away {money(held[i + 1])}{parts.length ? `: ${parts.map(x => `${x.name} ${money(x.cents[i + 1])}`).join(', ')}` : ''}</span> : <span> · nothing put away</span>}</div>
+      })()}
       <div className="rw-legend">
         <span><i className="ln" />balance each day</span>
         <span><i className="fl" />floor {money(floorCents)}</span>
         {ghost && <span><i className="cd" />to {band!.name}</span>}
+        {held && potBand && <span><i className="pa" />put away{potBand.length > 1 ? ` (${potBand.length})` : ''}</span>}
         <span><svg width="10" height="10"><circle cx="5" cy="5" r="3.5" fill="var(--rw-surface)" stroke="var(--rw-line)" strokeWidth="1.6" /></svg>to come</span>
         <span><svg width="10" height="10"><circle cx="5" cy="5" r="3.5" fill="var(--rw-near-floor)" /></svg>needs you</span>
       </div>
