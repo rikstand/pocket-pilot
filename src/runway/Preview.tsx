@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { moneyAxis, axisX0 } from './chartAxis'
 import { parseDate } from '../engine/dates'
 import { KeyDone, KeyLands } from './LegendKeys'
 import { underFloor, overdrawn } from '../engine/floor'
@@ -57,12 +58,17 @@ export default function Preview({ nowCents, newCents, payDates, floorCents, mone
   // Drag across to read any payday, as on the runway and Forecast.
   const svgRef = useRef<SVGSVGElement>(null)
   const [scrub, setScrub] = useState<number | null>(null)
+  // T7: the scale holds still while a slider moves, and widens only if a
+  // line would leave the chart.
+  const seen = useRef<{ lo: number; hi: number } | null>(null)
   if (!n) return null
   const st = previewStats(nowCents, newCents, floorCents)
   const all = [...nowCents, ...newCents, floorCents, 0]
-  let mx = Math.max(...all), mn = Math.min(...all)
-  mx += (mx - mn) * 0.08 || 100
-  const W = 300, H = 124, X0 = 8, X1 = W - 8, T = 12, B = H - 20
+  const lo0 = Math.min(...all), hi0 = Math.max(...all)
+  const sc = seen.current = seen.current ? { lo: Math.min(seen.current.lo, lo0), hi: Math.max(seen.current.hi, hi0) } : { lo: lo0, hi: hi0 }
+  const ax = moneyAxis(sc.lo, sc.hi)
+  const mn = ax.mn, mx = ax.mx
+  const W = 300, H = 124, X0 = axisX0(ax.lines.map(money)), X1 = W - 8, T = 12, B = H - 20
   const X = (i: number) => X0 + i * (X1 - X0) / Math.max(1, n - 1)
   const Y = (c: number) => B - (c - mn) / (mx - mn) * (B - T)
   const line = (a: number[]) => a.map((c, i) => `${X(i)},${Y(c)}`).join(' ')
@@ -85,6 +91,10 @@ export default function Preview({ nowCents, newCents, payDates, floorCents, mone
             setScrub(Math.max(0, Math.min(n - 1, Math.round((x - X0) / (X1 - X0) * Math.max(1, n - 1)))))
           }}
           onPointerLeave={() => setScrub(null)} onPointerCancel={() => setScrub(null)}>
+{ax.lines.map(v => <g key={'g' + v}>
+            <line x1={X0} x2={X1} y1={Y(v)} y2={Y(v)} stroke="var(--rw-hairline)" />
+            <text x={X0 - 5} y={Y(v) + 3.5} fontSize="9" textAnchor="end" fill="var(--rw-muted)">{money(v)}</text>
+          </g>)}
           {below0 && <>
             <rect x={X0} y={Y(0)} width={X1 - X0} height={Math.max(0, B - Y(0))} fill="var(--rw-under-floor)" opacity=".07" />
             <line x1={X0} x2={X1} y1={Y(0)} y2={Y(0)} stroke="var(--rw-under-floor)" strokeWidth="1.2" />

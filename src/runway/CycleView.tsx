@@ -440,8 +440,13 @@ function RunwayChart({ runway, todayIdx, ended, floorCents, items, band, money, 
   const solidTo = ended ? n : todayIdx + 1                       // point index of the end of today
   const line = (from: number, to: number) => pts.slice(from, to + 1).map((c, k) => `${X(from + k)},${Y(c)}`).join(' ')
   const below0 = pts.some(c => c < 0)
-  // A long cycle (monthly pay) shows every second day's letter, and today's.
-  const thin = (X1 - X0) / n < 10
+  // A long cycle (monthly pay): a tick for every day and the date every 7
+  // days from the start, today's date in bold (option A, 2 Dec 2026). Up to
+  // 16 days keeps a letter for every day.
+  const long = n > 16
+  const dnum = (i: number) => parseDate(runway.days[i]).getDate()
+  const dmon = (i: number) => parseDate(runway.days[i]).toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short' })
+  const weekly = long ? runway.days.map((_, i) => i).filter(i => i % 7 === 0 && (todayIdx < 0 || Math.abs(X(i) - X(todayIdx)) > 16)) : []
   // Drag across to read the balance at the end of any day (as on Forecast).
   // A tap on a dot still jumps to its item.
   const svgRef = useRef<SVGSVGElement>(null)
@@ -483,7 +488,7 @@ function RunwayChart({ runway, todayIdx, ended, floorCents, items, band, money, 
         {todayIdx >= 0 && (
           <>
             <line x1={X(todayIdx + 0.5)} x2={X(todayIdx + 0.5)} y1={T - 6} y2={B} stroke="var(--rw-ink)" opacity=".18" />
-            <text x={X(todayIdx + 0.5)} y={T - 8} fontSize="8.5" fontWeight="700" textAnchor="middle" fill="var(--rw-ink)" opacity=".7">today</text>
+            <text x={Math.max(X0 + 12, Math.min(X1 - 12, X(todayIdx + 0.5)))} y={T - 8} fontSize="8.5" fontWeight="700" textAnchor="middle" fill="var(--rw-ink)" opacity=".7">today</text>
           </>
         )}
         {[...byDay.entries()].map(([i, its]) => {
@@ -514,7 +519,15 @@ function RunwayChart({ runway, todayIdx, ended, floorCents, items, band, money, 
               {label} · {money(runway.balances[scrub])}</text>
           </g>
         })()}
-        {runway.days.map((d, i) => (thin && i % 2 && i !== todayIdx) ? null : (
+        {long && <>
+          {runway.days.map((d, i) => <line key={d} x1={X(i + 0.5)} x2={X(i + 0.5)} y1={B} y2={B + (i % 7 === 0 ? 5 : 3)}
+            stroke="var(--rw-muted)" opacity={i % 7 === 0 ? 0.7 : 0.35} />)}
+          {weekly.map(i => <text key={i} x={X(i + 0.5)} y={B + 15} fontSize="8.5" fontWeight="500" fill="var(--rw-muted)"
+            textAnchor={i === 0 ? 'start' : 'middle'} dx={i === 0 ? -3 : 0}>{i === 0 ? dmon(0) : dnum(i)}</text>)}
+          {todayIdx >= 0 && <text x={X(todayIdx + 0.5)} y={B + 15} fontSize="8.5" fontWeight="700" fill="var(--rw-ink)"
+            textAnchor={todayIdx < 2 ? 'start' : todayIdx > n - 3 ? 'end' : 'middle'} dx={todayIdx < 2 ? -3 : 0}>{weekly.includes(0) ? dnum(todayIdx) : dmon(todayIdx)}</text>}
+        </>}
+        {!long && runway.days.map((d, i) => (
           <text key={d} x={X(i + 0.5)} y={B + 13} fontSize="8.5" textAnchor="middle"
             fontWeight={i === todayIdx ? 700 : 500} fill={i === todayIdx ? 'var(--rw-ink)' : 'var(--rw-muted)'}>
             {LETTERS[parseDate(d).getDay()]}

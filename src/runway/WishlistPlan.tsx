@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { moneyAxis, axisX0 } from './chartAxis'
 import { bnplPayments } from '../lib/bnpl'
 import SheetGuard from './SheetGuard'
 import Sheet, { reportError } from './Sheet'
@@ -477,12 +478,14 @@ function CompareChart({ lines, done, now, payDates, floorCents, way, span, onPic
 }) {
   const ref = useRef<SVGSVGElement>(null)
   const [scrub, setScrub] = useState<number | null>(null)
-  const n = Math.max(2, span), W = 300, H = 132, X0 = 8, X1 = W - 8, T = 14, B = H - 20
+  const seen = useRef<{ lo: number; hi: number } | null>(null)   // T7: holds still, widens only
+  const n = Math.max(2, span), W = 300, H = 132, X1 = W - 8, T = 14, B = H - 20
   const ghost = now.slice(0, n), ls = { save: lines.save.slice(0, n), bnpl: lines.bnpl.slice(0, n) }
   const all = [...ghost, ...ls.save, ...ls.bnpl, floorCents]
-  const lowest = Math.min(...all)
-  let mx = Math.max(...all), mn = lowest < 0 ? lowest : Math.max(0, lowest - (mx - lowest) * 0.15)
-  mx += (mx - mn) * 0.08 || 100
+  const lo0 = Math.min(...all, 0), hi0 = Math.max(...all)
+  const sc = seen.current = seen.current ? { lo: Math.min(seen.current.lo, lo0), hi: Math.max(seen.current.hi, hi0) } : { lo: lo0, hi: hi0 }
+  const ax = moneyAxis(sc.lo, sc.hi)
+  const mn = ax.mn, mx = ax.mx, X0 = axisX0(ax.lines.map(money))
   const X = (i: number) => X0 + i * (X1 - X0) / (n - 1), Y = (c: number) => B - (c - mn) / (mx - mn) * (B - T)
   const pts = (a: number[]) => a.map((c, i) => `${X(i)},${Y(c)}`).join(' ')
   const order: Way[] = way === 'save' ? ['bnpl', 'save'] : ['save', 'bnpl']
@@ -495,7 +498,11 @@ function CompareChart({ lines, done, now, payDates, floorCents, way, span, onPic
       <svg ref={ref} viewBox={`0 0 ${W} ${H}`} className="rw-pv-svg" role="img" aria-label="Left before each payday with each way to pay"
         onPointerMove={e => { const r = ref.current!.getBoundingClientRect(); const xx = (e.clientX - r.left) / r.width * W; setScrub(Math.max(0, Math.min(n - 1, Math.round((xx - X0) / (X1 - X0) * (n - 1))))) }}
         onPointerLeave={() => setScrub(null)} onPointerCancel={() => setScrub(null)}>
-        {mn < 0 && <><rect x={X0} y={Y(0)} width={X1 - X0} height={Math.max(0, B - Y(0))} fill="var(--rw-under-floor)" opacity=".07" />
+{ax.lines.map(v => <g key={'g' + v}>
+          <line x1={X0} x2={X1} y1={Y(v)} y2={Y(v)} stroke="var(--rw-hairline)" />
+          <text x={X0 - 5} y={Y(v) + 3.5} fontSize="9" textAnchor="end" fill="var(--rw-muted)">{money(v)}</text>
+        </g>)}
+        {Math.min(...all) < 0 && <><rect x={X0} y={Y(0)} width={X1 - X0} height={Math.max(0, B - Y(0))} fill="var(--rw-under-floor)" opacity=".07" />
           <line x1={X0} x2={X1} y1={Y(0)} y2={Y(0)} stroke="var(--rw-under-floor)" strokeWidth="1.2" /></>}
         <line x1={X0} x2={X1} y1={Y(floorCents)} y2={Y(floorCents)} stroke="var(--rw-under-floor)" strokeDasharray="3 3" />
         <polyline points={pts(ghost)} fill="none" stroke="var(--rw-ink)" strokeOpacity=".35" strokeWidth="2" strokeLinejoin="round" />

@@ -10,6 +10,7 @@ import {
 } from '../lib/repository'
 import { predictedBalanceOn, confirmedPaymentsFrom, cycleDaysOf, planModeOf } from '../lib/creditSchedule'
 import { parseDate, formatDate, addDays, addMonths } from '../engine/dates'
+import { moneyAxis, axisX0 } from './chartAxis'
 import { notifyDataChanged, useDataChanged } from '../lib/dataEvents'
 import { useToast } from './toastContext'
 import { Segmented, DateChips, TextField } from './controls'
@@ -237,10 +238,11 @@ function CardChart({ rows, k0, snaps, committed, ahead, money }: {
   const n = pts.length
   if (n < 2) return null
   const np = pts.filter(p => p.past).length
-  const W = 300, H = 130, X0 = 14, X1 = W - 14, T = 12, B = H - 20   // 300 wide like every chart (F1)
-  const max = Math.max(...pts.map(p => p.bal), 1) * 1.08
+  // 300 wide like every chart (F1), amounts down the side (T7).
+  const ax = moneyAxis(0, Math.max(...pts.map(p => p.bal), 1))
+  const W = 300, H = 130, X0 = axisX0(ax.lines.map(money)), X1 = W - 14, T = 12, B = H - 20
   const X = (i: number) => X0 + i * (X1 - X0) / (n - 1)
-  const Y = (v: number) => B - v / max * (B - T)
+  const Y = (v: number) => B - (v - ax.mn) / (ax.mx - ax.mn) * (B - T)
   const firstFut = Math.max(0, np - 1)
   const fut = pts.slice(firstFut).map((p, j) => `${X(j + firstFut)},${Y(p.bal)}`).join(' ')
   const past = pts.slice(0, np).map((p, j) => `${X(j)},${Y(p.bal)}`).join(' ')
@@ -260,7 +262,10 @@ function CardChart({ rows, k0, snaps, committed, ahead, money }: {
           const r = svgRef.current!.getBoundingClientRect()
           setScrub(Math.max(0, Math.min(n - 1, Math.round(((e.clientX - r.left) / r.width * W - X0) / (X1 - X0) * (n - 1)))))
         }} onPointerLeave={() => setScrub(null)}>
-        <line x1={X0} x2={X1} y1={B} y2={B} stroke="var(--rw-hairline)" />
+{ax.lines.map(v => <g key={'g' + v}>
+          <line x1={X0} x2={X1} y1={Y(v)} y2={Y(v)} stroke="var(--rw-hairline)" />
+          <text x={X0 - 5} y={Y(v) + 3.5} fontSize="9" textAnchor="end" fill="var(--rw-muted)">{money(v)}</text>
+        </g>)}
         {fut && np < n && <polygon points={`${fut} ${X(n - 1)},${B} ${X(firstFut)},${B}`} fill="var(--rw-line)" opacity=".08" />}
         {np > 1 && <polyline points={past} fill="none" stroke="var(--rw-ink)" strokeWidth="2.4" strokeLinejoin="round" />}
         {np < n && <polyline points={fut} fill="none" stroke="var(--rw-line)" strokeWidth="2.8" strokeLinejoin="round" strokeLinecap="round" />}
