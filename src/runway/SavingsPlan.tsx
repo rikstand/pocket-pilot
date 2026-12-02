@@ -8,15 +8,14 @@ import { heldToday, potToday } from '../lib/savings'
 import {
   confirmSavingsContribution, unconfirmSavingsContribution, createSavingsGoal, deleteSavingsGoal,
 } from '../lib/repository'
-import { parseDate, formatDate, addDays } from '../engine/dates'
+import { parseDate, formatDate } from '../engine/dates'
 import { notifyDataChanged, useDataChanged } from '../lib/dataEvents'
 import { useToast } from './toastContext'
 import Preview from './Preview'
 import { TextField } from './controls'
 import SavingsSheet from './SavingsSheet'
-import { saveDraft } from '../lib/savingsSave'
 import { DateChips } from './controls'
-import { makePlanner, perFor, savingsDip, type Draft } from '../lib/savingsPlan'
+import { makePlanner, perFor } from '../lib/savingsPlan'
 import { overdrawn } from '../engine/floor'
 import { dateLocale } from '../lib/dateFormat'
 import { FitsQ } from './Terms'
@@ -27,15 +26,14 @@ import { FitsQ } from './Terms'
  *
  *   Needs you              a goal behind its date (release 6b); a payday
  *                          the goals' set-asides take under the floor
- *                          (release 6b). A payday an expense takes under
- *                          the floor is on Cycle (8d, PaydaySheet)
+ *                          (release 6b). A payday an expense or the goals
+ *                          take under the floor is on Cycle (8d, PaydaySheet)
  *   Set aside so far       and this cycle's total, with Mark all set aside
  *   Goals                  saving up
  *   Put away for expenses  pots for an expense
  */
 
 const NUM_CYCLES = 27
-const shift = (d: string, n: number) => formatDate(addDays(parseDate(d), n))
 
 export default function SavingsPlan({ accountId }: { accountId: string }) {
   const { activeAccount } = useAccount()
@@ -59,7 +57,7 @@ function Body({ rows, accountId, floorCents, fmt, sym }: {
   const toast = useToast()
   const money = (c: number) => (c < 0 ? '−' : '') + fmt(Math.abs(c), false)
   const short = (d: string) => parseDate(d).toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short' })
-  const [open, setOpen] = useState<{ kind: 'goal' | 'add' | 'dip'; id?: string } | null>(null)
+  const [open, setOpen] = useState<{ kind: 'goal' | 'add'; id?: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const c0 = rows.cycles[0]
   const active = rows.savingsGoalRows.filter((g: any) => g.is_active !== false && (g.status ?? 'active') === 'active')
@@ -90,11 +88,9 @@ function Body({ rows, accountId, floorCents, fmt, sym }: {
     return [g.id, { fin: fin >= 0 ? P.startOf(fin) : null, behind: !!g.target_date && fin > P.kOf(g.target_date) }]
   })), [rows])
   const late = goals.filter((g: any) => status.get(g.id)?.behind)
-  // A payday the goals' set-asides take under the floor (a pay drop, a new expense).
-  const without = useMemo(() => projectFromRows({ ...rows, savingsGoalRows: rows.savingsGoalRows.filter((g: any) => g.expense_id) }, floorCents, rows.cycles.length), [rows])
-  const projected = useMemo(() => projectFromRows(rows, floorCents, rows.cycles.length), [rows])
-  const dipK = useMemo(() => goals.length ? savingsDip(projected, without, floorCents) : -1, [projected, without])
-  const needs = late.length + (dipK >= 0 ? 1 : 0)
+  // A payday the goals' set-asides take under the floor is on Cycle now, in
+  // the same row as any expense due then (folded in 2 Dec 2026).
+  const needs = late.length
 
   async function markAll() {
     if (busy || !todo.length) return
@@ -144,15 +140,6 @@ function Body({ rows, accountId, floorCents, fmt, sym }: {
               <button type="button" className="rw-mini sec" aria-label={`Options · ${g.name}`} onClick={() => setOpen({ kind: 'goal', id: g.id })}>Options</button>
             </div>
           ))}
-          {dipK >= 0 && (() => { const v = projected[dipK].committedClosingBalanceCents; return (
-            <div className="rw-row needs">
-              <button type="button" className="rw-row-main" onClick={() => setOpen({ kind: 'dip' })}>
-                <span className="rw-savmark" aria-hidden="true" style={{ opacity: .45 }} />
-                <div className="rw-tx"><div className="rw-row-name">Before pay {short(shift(rows.cycles[dipK].endDate, 1))}</div>
-                  <div className="rw-sub"><span className="rw-warn">{overdrawn(v) ? `${money(-v)} overdrawn` : `${money(floorCents - v)} under your floor`} · from savings</span></div></div>
-              </button>
-              <button type="button" className="rw-mini sec" aria-label="Options · that payday" onClick={() => setOpen({ kind: 'dip' })}>Options</button>
-            </div>) })()}
         </div>
       </>}
 
@@ -175,7 +162,6 @@ function Body({ rows, accountId, floorCents, fmt, sym }: {
 
       {open?.kind === 'goal' && open.id && <SheetGuard onClose={() => setOpen(null)}><SavingsSheet accountId={accountId} goalId={open.id} rows={rows} onClose={() => setOpen(null)} /></SheetGuard>}
       {open?.kind === 'add' && <SheetGuard onClose={() => setOpen(null)}><AddGoalSheet accountId={accountId} rows={rows} floorCents={floorCents} sym={sym} money={money} short={short} onClose={() => setOpen(null)} /></SheetGuard>}
-      {open?.kind === 'dip' && dipK >= 0 && <SheetGuard onClose={() => setOpen(null)}><DipSheet k={dipK} rows={rows} base={projected} without={without} goals={goals} have={have} accountId={accountId} floorCents={floorCents} money={money} short={short} onClose={() => setOpen(null)} /></SheetGuard>}
     </div>
   )
 }
@@ -278,60 +264,3 @@ function AddGoalSheet({ accountId, rows, floorCents, sym, money, short, onClose 
 /* ── A payday the goals' set-asides take under the floor (release 6b). Pick one
  * goal to spread out: its date moves to the first that keeps every such
  * payday above the floor. Only goals that can do it on their own are offered. ── */
-function DipSheet({ k, rows, base, without, goals, have, accountId, floorCents, money, short, onClose }: {
-  k: number; rows: ForecastResult; base: ForecastResult['cycles']; without: ForecastResult['cycles']; goals: any[]; have: (g: any) => number; accountId: string; floorCents: number
-  money: (c: number) => string; short: (d: string) => string; onClose: () => void
-}) {
-  const toast = useToast()
-  const [busy, setBusy] = useState(false)
-  const v = base[k].committedClosingBalanceCents
-  const opts = useMemo(() => goals.map((g: any) => {
-    const P = makePlanner(rows, g, accountId, floorCents, 0, have(g))
-    if (!base.slice(0, k + 1).some((_c, j) => P.lineOf(base, j) > 0)) return null
-    const d0: Draft = { per: g.per_cycle_cents, skip: false, catchUp: false, restart: null }
-    const rem = P.remFrom(d0), fin = P.finishOf(base, g.per_cycle_cents)
-    if (rem <= 0) return null
-    for (let kD = Math.max(1, fin); kD < P.n + 26; kD++) {
-      const d: Draft = { ...d0, per: perFor(rem, 1, kD) }
-      const proj = P.project(d)
-      if (savingsDip(proj, without, floorCents) < 0) return { g, P, d, proj, date: P.startOf(P.finishOf(proj, d.per)) }
-    }
-    return { g, P, d: null, proj: null, date: null }
-  }).filter(Boolean) as any[], [rows])
-  const [sel, setSel] = useState<string | null>(opts.find(o => o.d)?.g.id ?? null)
-  const o = opts.find(x => x.g.id === sel)
-  async function save() {
-    if (!o?.d || busy) return
-    setBusy(true)
-    try {
-      const r = await saveDraft(o.P, o.g, accountId, o.d, o.date)
-      toast(`${o.g.name}: ${money(o.d.per)} a cycle, by ${short(o.date)}`, { undo: async () => { await r.undo(); notifyDataChanged() } })
-      notifyDataChanged(); onClose()
-    } catch (e: any) { reportError('That wasn’t saved.', e) }
-    finally { setBusy(false) }
-  }
-  const span = Math.min(rows.cycles.length, Math.max(8, k + 3))
-  return (
-    <Sheet onClose={onClose} busy={busy}>
-      <div className="rw-grab" />
-      <div className="rw-sh-h"><div className="rw-sh-t"><span className="rw-savmark" aria-hidden="true" /><div>
-        <h2 className="rw-sheet-title">Before pay {short(shift(rows.cycles[k].endDate, 1))}</h2>
-        <div className="rw-sd">{overdrawn(v) ? `${money(-v)} overdrawn` : `${money(floorCents - v)} under your floor`} · from savings</div></div></div>
-        <button type="button" className="rw-x" aria-label="Close" onClick={onClose}>×</button></div>
-      {o?.proj && <Preview nowCents={base.slice(0, span).map(x => x.committedClosingBalanceCents)} newCents={o.proj.slice(0, span).map((x: any) => x.committedClosingBalanceCents)}
-        payDates={Array.from({ length: span }, (_, i) => shift(rows.cycles[i].endDate, 1))} floorCents={floorCents} money={money} tilesFirst />}
-      <div className="rw-result" style={{ padding: '8px 2px 10px' }}>{opts.some(x => x.d) ? 'Spread one goal out to fix it:' : 'No one goal fixes it on its own. Pause or lower one from its sheet.'}</div>
-      <div className="rw-group flush" role="radiogroup" aria-label="Goal to spread out">
-        {opts.map(x => (
-          <button key={x.g.id} type="button" className="rw-row" role="radio" aria-checked={sel === x.g.id} disabled={!x.d} onClick={() => setSel(x.g.id)}>
-            <div className="rw-tx"><div className="rw-row-name">{x.g.name}</div>
-              <div className="rw-sub">{x.d ? <>{money(x.d.per)} a cycle · by {short(x.date)}</> : 'Not enough on its own'}</div></div>
-            <span className={`rw-pick${sel === x.g.id ? ' on' : ''}`} aria-hidden="true">{sel === x.g.id ? '✓' : ''}</span></button>))}
-      </div>
-      <div className="rw-ctas">
-        <button type="button" className="rw-cta sec" onClick={onClose}>Not now</button>
-        <button type="button" className="rw-cta" disabled={!o?.d || busy} onClick={save}>{busy ? 'Saving…' : o?.d ? `Move ${o.g.name} to ${short(o.date)}` : 'Pick a goal'}</button>
-      </div>
-    </Sheet>
-  )
-}

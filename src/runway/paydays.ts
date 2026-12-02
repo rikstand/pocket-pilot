@@ -9,15 +9,22 @@ export interface PaydayPrompt {
   payDate: string            // the payday it ends before
   closingCents: number
   prompts: BillPrompt[]      // the expenses due that cycle that make it low
+  goals: boolean             // the savings goals' set-asides take it under (folded in 2 Dec 2026)
 }
 
 /** One per payday, in date order, from the engine's per-expense prompts. */
-export function paydayPrompts(all: BillPrompt[]): PaydayPrompt[] {
+export function paydayPrompts(all: BillPrompt[], goalDip?: { cycleStart: string; cycleEnd: string; closingCents: number } | null): PaydayPrompt[] {
   const by = new Map<string, PaydayPrompt>()
   for (const p of all) {
     const d = by.get(p.cycleStart)
     if (d) d.prompts.push(p)
-    else by.set(p.cycleStart, { cycleStart: p.cycleStart, cycleEnd: p.cycleEnd, payDate: shift(p.cycleEnd, 1), closingCents: p.closingCents, prompts: [p] })
+    else by.set(p.cycleStart, { cycleStart: p.cycleStart, cycleEnd: p.cycleEnd, payDate: shift(p.cycleEnd, 1), closingCents: p.closingCents, prompts: [p], goals: false })
+  }
+  // The payday the goals take under: the same row when an expense is due then too.
+  if (goalDip) {
+    const d = by.get(goalDip.cycleStart)
+    if (d) d.goals = true
+    else by.set(goalDip.cycleStart, { ...goalDip, payDate: shift(goalDip.cycleEnd, 1), prompts: [], goals: true })
   }
   return [...by.values()].sort((a, b) => a.cycleStart.localeCompare(b.cycleStart))
 }

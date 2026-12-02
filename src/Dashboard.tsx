@@ -56,6 +56,7 @@ import ForecastPage, { type ForecastPoint } from './runway/ForecastPage'
 import CardSheet, { type CardMode } from './runway/CardSheet'
 import SavingsSheet from './runway/SavingsSheet'
 import PaydaySheet from './runway/PaydaySheet'
+import { goalDip } from './runway/SpreadGoal'
 import { paydayPrompts, shortText, type PaydayPrompt } from './runway/paydays'
 import { ItemSheet, itemFor } from './runway/ItemsPage'
 import { buildRunway, type RunwayEvent } from './runway/runwaySeries'
@@ -2796,7 +2797,12 @@ export default function Dashboard({ userId, accountId, variant, onForecast, onCr
     // Paydays ahead that end under the floor, on this cycle only (8d).
     const onNow = status === 'now' && !isForecast && activeIdx === currentIdx && !!forecastRows
     if (onNow && (paydayCache.current?.rows !== forecastRows || paydayCache.current?.floor !== floorCents))
-      paydayCache.current = { rows: forecastRows!, floor: floorCents, v: paydayPrompts(billPromptsFromRows(forecastRows!, floorCents, forecastRows!.cycles.length)) }
+      paydayCache.current = { rows: forecastRows!, floor: floorCents, v: (() => {
+        // The payday the savings goals take under joins the same list (2 Dec 2026).
+        const gk = goalDip(forecastRows!, floorCents), gc = gk >= 0 ? forecastRows!.cycles[gk] : null
+        return paydayPrompts(billPromptsFromRows(forecastRows!, floorCents, forecastRows!.cycles.length),
+          gc ? { cycleStart: gc.startDate, cycleEnd: gc.endDate, closingCents: gc.committedClosingBalanceCents } : null)
+      })() }
     const paydays = onNow ? paydayCache.current?.v ?? [] : []
     const openDay = paydays.find(pd => pd.cycleStart === rwDay)
     return (<>

@@ -19,6 +19,15 @@ describe('8d: one row per payday, not per expense', () => {
     expect(out[1].closingCents).toBe(-21000)
   })
 
+  it('folds the payday the goals take under into the same row', () => {
+    const out = paydayPrompts([p('Car rego', '2027-01-28', '2027-02-10', 5000)],
+      { cycleStart: '2027-01-28', cycleEnd: '2027-02-10', closingCents: 5000 })
+    expect(out).toHaveLength(1)
+    expect(out[0].goals).toBe(true)
+    const alone = paydayPrompts([], { cycleStart: '2027-03-11', cycleEnd: '2027-03-24', closingCents: 15000 })
+    expect(alone[0]).toMatchObject({ payDate: '2027-03-25', goals: true, prompts: [] })
+  })
+
   it('says overdrawn below $0, else how far under the floor', () => {
     const money = (c: number) => '$' + Math.round(c / 100)
     expect(shortText(-21000, 20000, money)).toBe('$210 overdrawn')
