@@ -424,7 +424,11 @@ function RunwayChart({ runway, todayIdx, ended, floorCents, items, band, money, 
   const pts = [runway.openingCents, ...runway.balances]
   // The card's share (band A): from the day the card is paid, what the balance
   // would have been had the extra stayed in the account.
-  const bandAt = band ? runway.days.indexOf(band.date) : -1
+  // Option A (2 Dec 2026): no label in the chart, the hero says how much. The
+  // band and its key show only when it covers at least two days; a card paid
+  // on the last day would be a sliver nobody can see.
+  const bandAt0 = band ? runway.days.indexOf(band.date) : -1
+  const bandAt = bandAt0 >= 0 && bandAt0 <= n - 2 ? bandAt0 : -1
   const ghost = bandAt >= 0 ? pts.map((c, k) => (k > bandAt ? c + band!.cents : c)) : null
   const ax = moneyAxis(Math.min(...pts, floorCents, 0), Math.max(...pts, ...(ghost ?? []), floorCents))
   const mn = ax.mn, mx = ax.mx
@@ -496,8 +500,8 @@ function RunwayChart({ runway, todayIdx, ended, floorCents, items, band, money, 
             </circle>
           )
         })}
-        {ghost && <text x={X(n)} y={Y(ghost[n]) - 6} fontSize="10" fontWeight="700" textAnchor="end" fill="var(--rw-credit)">+{money(band!.cents)} to {band!.name}</text>}
-        <text x={X(n) - (ghost ? 8 : 0)} y={Y(pts[n]) + (ghost && Y(pts[n]) - Y(ghost[n]) < 18 ? 14 : -9)} fontSize="10" fontWeight="700" textAnchor="end"
+        {/* The last amount, at the size of the side amounts, above the last dot. */}
+        <text x={X(n) - 7} y={Math.min(Y(pts[n]), Y(pts[n - 1]), ghost ? Y(ghost[n]) : Infinity) - 7} fontSize="9" fontWeight="600" textAnchor="end"
           fill={overdrawn(pts[n]) ? 'var(--rw-under-floor)' : underFloor(pts[n], floorCents) ? 'var(--rw-near-floor-text)' : 'var(--rw-ink)'}>{money(pts[n])}</text>
         {scrub != null && (() => {
           const sx = X(scrub + 1), left = scrub > n / 2
