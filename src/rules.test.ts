@@ -44,8 +44,8 @@ function where(p: string, re: RegExp): string[] {
 
 /** Known breaks already in the live app, by finding ID (Rules register › Findings). */
 const KNOWN: Record<string, string[]> = {
-  // F1: Plan › Credit and Forecast charts are drawn 340 wide, so their text renders smaller than other charts.
-  T2: ['src/runway/CreditPlan.tsx', 'src/runway/ForecastPage.tsx'],
+  // F1 (Credit and Forecast charts drawn 340 wide) fixed in 8c-2.
+  T2: [],
   S2: [],
 }
 const known = (id: string, file: string) => (KNOWN[id] ?? []).some(k => file.startsWith(k))

@@ -5,6 +5,7 @@ import { underFloor, overdrawn } from '../engine/floor'
 import { useDock } from './useDock'
 import { dateLocale, weekdayDay } from '../lib/dateFormat'
 import { Term, termWords } from './Terms'
+import { moneyAxis, axisX0 } from './chartAxis'
 
 /**
  * The Cycle screen in the new look (Journey 8): Hero E, the runway, and one
@@ -59,7 +60,9 @@ interface Props {
   payName: string
   floorCents: number
   closingCents: number
-  cardLine: { cents: number; name: string } | null
+  // The card plan takes whatever's spare (8c-2): the extra this cycle, the day
+  // it goes, and any part held back for a later payday.
+  cardLine: { cents: number; name: string; date?: string; keptCents?: number; keptFor?: string | null } | null
   runway: Runway
   items: DayItem[]
   budgets: BudgetRow[]
@@ -132,6 +135,10 @@ export default function CycleView(p: Props) {
   const figs = { money: p.money, floorCents: p.floorCents, spareCents: p.closingCents - p.floorCents, leftCents: p.closingCents,
     payDate: p.payDate, spareCard: !!p.cardLine }
   const heroWords = level === 'under' ? 'overdrawn before pay' : level === 'near' ? 'into your floor before pay' : 'spare before pay'
+  // On "whatever's spare" the hero leads with what goes to the card (signed
+  // off 1 Dec 2026). A payday under the floor still leads with the warning.
+  const cardLed = !!p.cardLine && level === 'ok'
+  const kept = p.cardLine?.keptCents ?? 0
 
   /* ── the list, ordered around today ── */
   const payRow: DayItem | null = p.payDate ? {
@@ -245,11 +252,19 @@ export default function CycleView(p: Props) {
 
       {/* ── hero E ── */}
       <div className="rw-hero-card">
-        <div className={`rw-hero-v ${level}`}>{money(heroValue)}</div>
-        <div className="rw-hero-k">{termWords(heroWords, figs)} · {day(p.payDate)}</div>
-        {p.cardLine && p.cardLine.cents > 0 && (
-          <div className="rw-hero-card-line">{money(p.cardLine.cents)} extra to {p.cardLine.name} this cycle</div>
-        )}
+        {cardLed ? <>
+          <div className="rw-hero-v cred">{money(p.cardLine!.cents)}</div>
+          <div className="rw-hero-k">extra to {p.cardLine!.name} this cycle · {day(p.payDate)}</div>
+          {kept >= 100
+            ? <div className="rw-hero-card-line">{money(kept)} kept for {p.cardLine!.keptFor ? `pay ${short(p.cardLine!.keptFor)}` : 'a later pay'}</div>
+            : p.cardLine!.cents <= 0 && <div className="rw-hero-card-line">Nothing spare this cycle</div>}
+        </> : <>
+          <div className={`rw-hero-v ${level}`}>{money(heroValue)}</div>
+          <div className="rw-hero-k">{termWords(heroWords, figs)} · {day(p.payDate)}</div>
+          {p.cardLine && p.cardLine.cents > 0 && (
+            <div className="rw-hero-card-line">{money(p.cardLine.cents)} extra to {p.cardLine.name} this cycle</div>
+          )}
+        </>}
         <div className="rw-hero-sub"><span><Term k="left" f={figs}>Before pay</Term> {day(p.payDate)} · <Term k="floor" f={figs}>floor</Term> {money(p.floorCents)}</span><b>{money(p.closingCents)}</b></div>
       </div>
 
@@ -278,6 +293,7 @@ export default function CycleView(p: Props) {
       {/* ── the runway ── */}
       <div className="rw-runway">
         <RunwayChart runway={runway} todayIdx={todayIdx} ended={p.ended} floorCents={p.floorCents} items={p.items}
+          band={p.cardLine && p.cardLine.cents > 0 && p.cardLine.date ? { date: p.cardLine.date, cents: p.cardLine.cents, name: p.cardLine.name } : null}
           money={money} onDot={jump} />
       </div>
 
@@ -397,23 +413,31 @@ export default function CycleView(p: Props) {
 /* ── the runway chart: one line, your balance each day ─────────────────
  * Solid up to today, dotted after. Floor dashed. The line is always mint and
  * never changes colour; warnings come only from the dots. */
-function RunwayChart({ runway, todayIdx, ended, floorCents, items, money, onDot }: {
+function RunwayChart({ runway, todayIdx, ended, floorCents, items, band, money, onDot }: {
   runway: Runway; todayIdx: number; ended: boolean; floorCents: number; items: DayItem[]
+  band: { date: string; cents: number; name: string } | null
   money: (c: number) => string; onDot: (date: string) => void
 }) {
-  const W = 300, H = 138, X0 = 14, X1 = W - 14, T = 20, B = H - 20
+  const W = 300, H = 144, X1 = W - 10, T = 20, B = H - 20
   const n = runway.days.length
   // Points: the start of the cycle, then the end of each day.
   const pts = [runway.openingCents, ...runway.balances]
-  const lo = Math.min(...pts, floorCents, 0)
-  const hi = Math.max(...pts, floorCents)
-  const pad = (hi - lo) * 0.08 || 100
-  const mn = lo - pad, mx = hi + pad
+  // The card's share (band A): from the day the card is paid, what the balance
+  // would have been had the extra stayed in the account.
+  const bandAt = band ? runway.days.indexOf(band.date) : -1
+  const ghost = bandAt >= 0 ? pts.map((c, k) => (k > bandAt ? c + band!.cents : c)) : null
+  const ax = moneyAxis(Math.min(...pts, floorCents, 0), Math.max(...pts, ...(ghost ?? []), floorCents))
+  const mn = ax.mn, mx = ax.mx
+  const X0 = axisX0(ax.lines.map(money))
   const X = (k: number) => X0 + k * (X1 - X0) / n
   const Y = (c: number) => B - (c - mn) / (mx - mn) * (B - T)
+  const xy = (arr: number[]) => arr.slice(bandAt).map((c, k) => `${X(bandAt + k)},${Y(c)}`)
+  const bandTop = ghost ? xy(ghost) : [], bandFoot = ghost ? xy(pts) : []
   const solidTo = ended ? n : todayIdx + 1                       // point index of the end of today
   const line = (from: number, to: number) => pts.slice(from, to + 1).map((c, k) => `${X(from + k)},${Y(c)}`).join(' ')
   const below0 = pts.some(c => c < 0)
+  // A long cycle (monthly pay) shows every second day's letter, and today's.
+  const thin = (X1 - X0) / n < 10
   // Drag across to read the balance at the end of any day (as on Forecast).
   // A tap on a dot still jumps to its item.
   const svgRef = useRef<SVGSVGElement>(null)
@@ -436,7 +460,15 @@ function RunwayChart({ runway, todayIdx, ended, floorCents, items, money, onDot 
     <>
       <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Your balance each day this cycle" className="rw-rw-svg"
         onPointerMove={e => setScrub(dayAt(e.clientX))} onPointerLeave={() => setScrub(null)} onPointerCancel={() => setScrub(null)}>
+        {ax.lines.map(v => <g key={v}>
+          <line x1={X0} x2={X1} y1={Y(v)} y2={Y(v)} stroke="var(--rw-hairline)" />
+          <text x={X0 - 5} y={Y(v) + 3.5} fontSize="9" textAnchor="end" fill="var(--rw-muted)">{money(v)}</text>
+        </g>)}
         <polygon points={`${line(0, n)} ${X(n)},${B} ${X0},${B}`} fill="var(--rw-line)" opacity=".07" />
+        {ghost && <>
+          <polygon className="rw-band" points={`${bandTop.join(' ')} ${bandFoot.reverse().join(' ')}`} />
+          <polyline className="rw-band-edge" points={bandTop.join(' ')} />
+        </>}
         {below0 && <line x1={X0} x2={X1} y1={Y(0)} y2={Y(0)} stroke="var(--rw-under-floor)" strokeWidth="1.2" />}
         <line x1={X0} x2={X1} y1={Y(floorCents)} y2={Y(floorCents)} stroke="var(--rw-under-floor)" strokeDasharray="3 3" />
         <polyline points={line(0, Math.max(0, solidTo))} fill="none" stroke="var(--rw-line)" strokeWidth="2.6" strokeLinejoin="round" />
@@ -464,7 +496,9 @@ function RunwayChart({ runway, todayIdx, ended, floorCents, items, money, onDot 
             </circle>
           )
         })}
-        <text x={X(n)} y={Y(pts[n]) - 9} fontSize="10" fontWeight="700" textAnchor="end" fill="var(--rw-ink)">{money(pts[n])}</text>
+        {ghost && <text x={X(n)} y={Y(ghost[n]) - 6} fontSize="10" fontWeight="700" textAnchor="end" fill="var(--rw-credit)">+{money(band!.cents)} to {band!.name}</text>}
+        <text x={X(n) - (ghost ? 8 : 0)} y={Y(pts[n]) + (ghost && Y(pts[n]) - Y(ghost[n]) < 18 ? 14 : -9)} fontSize="10" fontWeight="700" textAnchor="end"
+          fill={overdrawn(pts[n]) ? 'var(--rw-under-floor)' : underFloor(pts[n], floorCents) ? 'var(--rw-near-floor-text)' : 'var(--rw-ink)'}>{money(pts[n])}</text>
         {scrub != null && (() => {
           const sx = X(scrub + 1), left = scrub > n / 2
           const label = weekdayDay(parseDate(runway.days[scrub]))
@@ -476,7 +510,7 @@ function RunwayChart({ runway, todayIdx, ended, floorCents, items, money, onDot 
               {label} · {money(runway.balances[scrub])}</text>
           </g>
         })()}
-        {runway.days.map((d, i) => (
+        {runway.days.map((d, i) => (thin && i % 2 && i !== todayIdx) ? null : (
           <text key={d} x={X(i + 0.5)} y={B + 13} fontSize="8.5" textAnchor="middle"
             fontWeight={i === todayIdx ? 700 : 500} fill={i === todayIdx ? 'var(--rw-ink)' : 'var(--rw-muted)'}>
             {LETTERS[parseDate(d).getDay()]}
@@ -486,6 +520,7 @@ function RunwayChart({ runway, todayIdx, ended, floorCents, items, money, onDot 
       <div className="rw-legend">
         <span><i className="ln" />balance each day</span>
         <span><i className="fl" />floor {money(floorCents)}</span>
+        {ghost && <span><i className="cd" />to {band!.name}</span>}
         <span><svg width="10" height="10"><circle cx="5" cy="5" r="3.5" fill="var(--rw-surface)" stroke="var(--rw-line)" strokeWidth="1.6" /></svg>to come</span>
         <span><svg width="10" height="10"><circle cx="5" cy="5" r="3.5" fill="var(--rw-near-floor)" /></svg>needs you</span>
       </div>

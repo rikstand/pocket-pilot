@@ -2443,6 +2443,18 @@ export default function Dashboard({ userId, accountId, variant, onForecast, onCr
    * Built from the same rows and the same engine result as the cards below,
    * one entry per payment so each lands on its own day. Every tap opens the
    * sheet the card would have opened. */
+  // On "whatever's spare", money held back this cycle for a later payday
+  // (8c-1). It's for the first later payday that holds nothing back itself:
+  // that cycle is the one that spends it.
+  function keptFor(idx: number): string | null {
+    if (!((cycles[idx] as any)?.creditKeptCents > 0)) return null
+    for (let j = idx + 1; j < cycles.length; j++) if (!((cycles[j] as any).creditKeptCents > 0)) return addOneDay(cycles[j].endDate)
+    return null
+  }
+  // The card plan in force in a cycle takes whatever's spare.
+  const spareIn = (start: string) => !!rawCredit?.strategy_committed && !!forecastRows
+    && planModeOf(cardWithPlanOn(rawCredit, forecastRows.creditPlanRows ?? [], start)) === 'spare'
+
   function cycleViewData() {
     const c = activeCycle
     const HOW: Record<string, string> = { daily: 'Daily', weekly: 'Weekly', fortnightly: 'Fortnightly', monthly: 'Monthly', annually: 'Yearly', once: 'One-off' }
@@ -2666,7 +2678,9 @@ export default function Dashboard({ userId, accountId, variant, onForecast, onCr
     const pace = t < c.startDate ? 0 : t > c.endDate ? 1
       : (Math.round((parseDate(t).getTime() - parseDate(c.startDate).getTime()) / 86400000) + 1) / n
 
-    return { items, budgets, runway, events, cardLine: spareCard ? { cents: creditExtraCents, name: rawCredit?.name ?? 'your card' } : null,
+    return { items, budgets, runway, events,
+      cardLine: spareCard ? { cents: creditExtraCents, name: rawCredit?.name ?? 'your card', date: creditDueDate ?? c.endDate,
+        keptCents: c.creditKeptCents ?? 0, keptFor: keptFor(activeIdx) } : null,
       committed, estimates, pace, spare: spareCard, inRows }
   }
 
@@ -2710,6 +2724,9 @@ export default function Dashboard({ userId, accountId, variant, onForecast, onCr
         idx, start: c.startDate, end: c.endDate, payDate: addOneDay(c.endDate),
         closeCents: c.committedClosingBalanceCents, driver,
         accepted: dips.some((a: any) => a.cycle_start === c.startDate),
+        toCardCents: rawCredit && spareIn(c.startDate) && (c.creditOpeningBalanceCents ?? 0) > 0 ? (c.creditExtraCents ?? 0) : null,
+        keptCents: c.creditKeptCents ?? 0,
+        keptFor: keptFor(idx),
       }
     })
     const first = fc[0]?.c

@@ -9,7 +9,7 @@ import {
   setCreditPlanFrom, deleteCreditPlanVersion,
 } from '../lib/repository'
 import { predictedBalanceOn, confirmedPaymentsFrom, cycleDaysOf, planModeOf } from '../lib/creditSchedule'
-import { parseDate, formatDate, addDays } from '../engine/dates'
+import { parseDate, formatDate, addDays, addMonths } from '../engine/dates'
 import { notifyDataChanged, useDataChanged } from '../lib/dataEvents'
 import { useToast } from './toastContext'
 import { Segmented, DateChips, TextField } from './controls'
@@ -105,6 +105,10 @@ export default function CreditPlan({ accountId }: { accountId: string }) {
     creditPlanRows: [], creditOverrideRows: [],
   }, floorCents, HORIZON) : cycles
   const saved = committed ? interest(minRun) - interest(cycles) : 0
+  // The card's own figures, moved here from Forecast (1 Dec 2026): what the
+  // plan puts on top of the minimum over the next 6 months.
+  const in6 = formatDate(addMonths(parseDate(today), 6))
+  const extra6 = cycles.slice(k0).filter(c => c.startDate <= in6).reduce((s, c) => s + Math.max(0, c.creditExtraCents ?? 0), 0)
 
   const planWords = (m: Mode, x: number) => m === 'spare' ? 'Whatever’s spare' : m === 'minimum' || !x ? 'Minimum only' : `Min + ${money(x)} a cycle`
   const nowWords = committed
@@ -131,10 +135,13 @@ export default function CreditPlan({ accountId }: { accountId: string }) {
       </div>
 
       {committed && (
-        <div style={{ margin: '10px 12px 0' }}>
-          {saved >= 100
-            ? <div className="rw-gain"><b>Saves {money(saved)}</b><span>interest, vs paying the minimum</span></div>
-            : <div className="rw-gain flat"><b>{money(interest(cycles))}</b><span>interest on your plan</span></div>}
+        <div className="rw-tiles two rw-cp-tiles">
+          <div className="rw-tile"><div className="k">Interest</div>
+            <div className="v">{money(interest(cycles))}</div>
+            <div className={`d${saved >= 100 ? ' good' : ''}`}>{saved >= 100 ? `saves ${money(saved)} vs the minimum` : 'on your plan'}</div></div>
+          <div className="rw-tile"><div className="k">Extra to {card.name ?? 'the card'}</div>
+            <div className="v cred">{money(extra6)}</div>
+            <div className="d">next 6 months</div></div>
         </div>
       )}
 
@@ -230,7 +237,7 @@ function CardChart({ rows, k0, snaps, committed, ahead, money }: {
   const n = pts.length
   if (n < 2) return null
   const np = pts.filter(p => p.past).length
-  const W = 340, H = 130, X0 = 14, X1 = W - 14, T = 12, B = H - 20
+  const W = 300, H = 130, X0 = 14, X1 = W - 14, T = 12, B = H - 20   // 300 wide like every chart (F1)
   const max = Math.max(...pts.map(p => p.bal), 1) * 1.08
   const X = (i: number) => X0 + i * (X1 - X0) / (n - 1)
   const Y = (v: number) => B - v / max * (B - T)
@@ -264,7 +271,7 @@ function CardChart({ rows, k0, snaps, committed, ahead, money }: {
         {clearedAt >= 0 && (() => { const cx = X(clearedAt), cy = Y(0)
           return <g><circle cx={cx} cy={cy} r="6" fill="var(--rw-line)" stroke="var(--rw-surface)" strokeWidth="2" />
             <path d={`M${cx - 2.6} ${cy}l1.8 1.9 3.4-3.6`} fill="none" stroke="var(--rw-surface)" strokeWidth="1.6" strokeLinecap="round" /></g> })()}
-        {labels.filter((_, j) => j % step === 0).map(l => <text key={l.i} x={X(l.i)} y={B + 14} fontSize="9" textAnchor="middle" fill="var(--rw-muted)" fontWeight="600">{l.t}</text>)}
+        {labels.filter((_, j) => j % step === 0).filter((l, j, a) => j === 0 || X(l.i) - X(a[j - 1].i) >= 24).map(l => <text key={l.i} x={X(l.i)} y={B + 14} fontSize="9" textAnchor="middle" fill="var(--rw-muted)" fontWeight="600">{l.t}</text>)}
         <line x1={X(si)} x2={X(si)} y1={T} y2={B} stroke="var(--rw-ink)" opacity=".25" pointerEvents="none" />
         <circle cx={X(si)} cy={Y(sp.bal)} r="5" fill="none" stroke="var(--rw-ink)" strokeWidth="1.5" pointerEvents="none" />
       </svg>

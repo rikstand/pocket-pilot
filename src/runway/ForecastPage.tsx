@@ -6,6 +6,7 @@ import { Segmented } from './controls'
 import { KeyUnder, KeyDone } from './LegendKeys'
 import { underFloor, overdrawn } from '../engine/floor'
 import { dateLocale } from '../lib/dateFormat'
+import { moneyAxis, axisX0 } from './chartAxis'
 
 /**
  * Journey 6: the Forecast tab in the new look. One point per payday: what's
@@ -27,6 +28,11 @@ export interface ForecastPoint {
   closeCents: number
   driver: { name: string; expenseId: string | null; cents: number; date: string; irregular: boolean } | null
   accepted: boolean           // a dip you said yes to in this cycle
+  // On "whatever's spare" (8c-2): the extra to the card this cycle, else null;
+  // and what was held back for a later payday, and which one.
+  toCardCents: number | null
+  keptCents: number
+  keptFor: string | null
 }
 
 interface Props {
@@ -35,6 +41,7 @@ interface Props {
   today: string
   payWord: string             // 'weekly', 'fortnightly', 'monthly' or ''
   card: { name: string; paidOffIdx: number | null } | null   // index into points
+                              // the card plan takes whatever's spare: any point has toCardCents
   money: (cents: number) => string
   onOpen: (idx: number) => void
   onLetDip: (expenseId: string, cycleStart: string) => Promise<void>
@@ -68,6 +75,8 @@ export default function ForecastPage(p: Props) {
   const last = pts[n - 1]
   const nextOutside = p.points.findIndex((x, i) => i >= n && x.closeCents < p.floorCents && !x.accepted)
   const paidOff = p.card?.paidOffIdx ?? null
+  const spare = !!p.card && pts.some(x => x.toCardCents != null)
+  const cardName = p.card?.name ?? 'card'
 
   // Back above the floor: the first payday after k that is.
   const backAbove = (k: number) => p.points.find((x, i) => i > k && x.closeCents >= p.floorCents) ?? null
@@ -129,24 +138,29 @@ export default function ForecastPage(p: Props) {
             <button type="button" className="rw-qm" aria-label="How to read this" onClick={() => setSheet({ kind: 'how' })}>?</button>
           </span></div>
         <Chart pts={pts} floorCents={p.floorCents} level={level} paidOff={paidOff != null && paidOff < n ? paidOff : null}
+          band={spare ? cardName : null}
           money={money} onOpen={k => p.onOpen(pts[k].idx)} onMarker={k => setSheet({ kind: 'dip', k })} />
         <div className="rw-legend">
           <span><i className="ln" />left before pay</span>
           <span><i className="fl" />floor {money(p.floorCents)}</span>
+          {spare && <span><i className="cd" />to {cardName}</span>}
           <span><KeyUnder />under floor</span>
           {p.card && <span><KeyDone />card paid off</span>}
         </div>
       </div>
 
-      <div className={`rw-tiles rw-fc-tiles${p.card ? '' : ' two'}`}>
+      {/* Lowest, and when the card is paid off; "In N months" went (1 Dec 2026)
+          and stays only when there's no card, so the row keeps two tiles. */}
+      <div className="rw-tiles rw-fc-tiles two">
         <div className="rw-tile"><div className="k">Lowest</div>
           <div className={`v ${lvlClass(level(low))}`}>{money(low.closeCents)}</div><div className="d">before pay {short(low.payDate)}</div></div>
-        <div className="rw-tile"><div className="k">In {months} months</div>
-          <div className={`v ${lvlClass(level(last))}`}>{money(last.closeCents)}</div><div className="d">before pay {short(last.payDate)}</div></div>
-        {p.card && (
+        {p.card ? (
           <div className="rw-tile"><div className="k">Card paid off</div>
             <div className="v">{paidOff == null ? 'Later' : monYr(p.points[paidOff].payDate)}</div>
-            <div className="d">{paidOff == null ? 'past what’s forecast' : paidOff < n ? '✓ on the chart' : 'past this view'}</div></div>
+            <div className="d">{paidOff == null ? 'past what’s forecast' : paidOff < n ? 'in this view' : 'past this view'}</div></div>
+        ) : (
+          <div className="rw-tile"><div className="k">In {months} months</div>
+            <div className={`v ${lvlClass(level(last))}`}>{money(last.closeCents)}</div><div className="d">before pay {short(last.payDate)}</div></div>
         )}
       </div>
 
@@ -161,7 +175,10 @@ export default function ForecastPage(p: Props) {
                 <button key={x.start} type="button" className="rw-row" onClick={() => p.onOpen(x.idx)}>
                   <div className="rw-tx"><div className="rw-row-name">{nameOf(x)}
                     {lv !== 'ok' && <span className={`rw-fc-pill ${lv}`}>{lv === 'chosen' ? 'your choice' : `${lv === 'under' ? 'Overdrawn' : 'Under floor'}${x.driver?.name ? ' · ' + x.driver.name : ''}`}</span>}
-                  </div><div className="rw-sub">{nameOf(x) !== span(x) ? `${span(x)} · ` : ''}before pay {day(x.payDate)}</div></div>
+                  </div><div className="rw-sub">{x.toCardCents != null ? <>
+                    {x.toCardCents >= 100 ? <span className="rw-toc">{money(x.toCardCents)} to {cardName}</span> : `Nothing to ${cardName}${x.keptCents >= 100 ? '' : ' this pay'}`}
+                    {x.keptCents >= 100 ? ` · ${money(x.keptCents)} kept for ${x.keptFor ? `pay ${short(x.keptFor)}` : 'a later pay'}` : nameOf(x) !== span(x) ? ` · ${span(x)}` : ''}
+                  </> : <>{nameOf(x) !== span(x) ? `${span(x)} · ` : ''}before pay {day(x.payDate)}</>}</div></div>
                   <div className={`rw-am ${lvlClass(lv)}`}>{money(x.closeCents)}</div>
                   <span className="rw-chev">›</span>
                 </button>
@@ -225,18 +242,24 @@ export default function ForecastPage(p: Props) {
 const lvlClass = (l: Level) => l === 'ok' ? '' : l === 'chosen' ? 'chosen' : l
 
 /* ── the chart: one point per payday ─────────────────────────────── */
-function Chart({ pts, floorCents, level, paidOff, money, onOpen, onMarker }: {
+function Chart({ pts, floorCents, level, paidOff, band, money, onOpen, onMarker }: {
   pts: ForecastPoint[]; floorCents: number; level: (x: ForecastPoint) => Level; paidOff: number | null
+  band: string | null         // the card's name, on "whatever's spare"
   money: (c: number) => string; onOpen: (k: number) => void; onMarker: (k: number) => void
 }) {
   const svgRef = useRef<SVGSVGElement>(null)
   const [scrub, setScrub] = useState<number | null>(null)
-  const W = 340, H = 180, X0 = 18, X1 = W - 18, T = 34, B = H - 22
+  // Drawn 300 wide like every other chart (F1), amounts down the side (T7).
+  const W = 300, H = 180, X1 = W - 12, T = 40, B = H - 22
   const n = pts.length
   const v = pts.map(x => x.closeCents)
-  const lo = Math.min(floorCents, ...v), hi = Math.max(floorCents, ...v)
-  const pad = Math.max((hi - lo) * 0.12, 5000)
-  const mn = lo - pad, mx = hi + pad
+  // Band A: what each payday would have had without the extra to the card.
+  const g = band ? pts.map(x => x.closeCents + Math.max(0, x.toCardCents ?? 0)) : null
+  const ax = moneyAxis(Math.min(floorCents, 0, ...v), Math.max(floorCents, ...v, ...(g ?? [])))
+  // Room under the lowest point for its amount, above the month names.
+  const lo = Math.min(...v), r = 20 / (B - T)
+  const mx = ax.mx, mn = Math.min(ax.mn, (lo - r * mx) / (1 - r))
+  const X0 = axisX0(ax.lines.map(money))
   const X = (i: number) => n === 1 ? (X0 + X1) / 2 : X0 + i * (X1 - X0) / (n - 1)
   const Y = (c: number) => B - (c - mn) / (mx - mn) * (B - T)
   const line = v.map((c, i) => `${X(i)},${Y(c)}`).join(' ')
@@ -271,13 +294,21 @@ function Chart({ pts, floorCents, level, paidOff, money, onOpen, onMarker }: {
   }
 
   return (
-    <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="rw-fc-svg" role="img" aria-label="Left before each payday"
+    <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="rw-fc-svg" role="img" aria-label={band ? `To ${band} and left before each payday` : 'Left before each payday'}
       onPointerMove={e => setScrub(idxAt(e.clientX))} onPointerLeave={() => setScrub(null)}
       onClick={e => onOpen(idxAt(e.clientX))}>
+      {ax.lines.map(a => <g key={a}>
+        <line x1={X0} x2={X1} y1={Y(a)} y2={Y(a)} stroke="var(--rw-hairline)" />
+        <text x={X0 - 5} y={Y(a) + 3.5} fontSize="9" textAnchor="end" fill="var(--rw-muted)">{money(a)}</text>
+      </g>)}
       <rect x={X0} y={Y(floorCents)} width={X1 - X0} height={Math.max(0, B - Y(floorCents))} fill="var(--rw-near-floor)" opacity=".06" />
       <line x1={X0} x2={X1} y1={Y(floorCents)} y2={Y(floorCents)} stroke="var(--rw-under-floor)" strokeDasharray="3 3" strokeWidth="1" />
       {mn < 0 && <line x1={X0} x2={X1} y1={Y(0)} y2={Y(0)} stroke="var(--rw-hairline)" strokeWidth="1" />}
       <polygon points={`${line} ${X(n - 1)},${B} ${X0},${B}`} fill="var(--rw-line)" opacity=".08" />
+      {g && n > 1 && <>
+        <polygon className="rw-band" points={`${g.map((c, i) => `${X(i)},${Y(c)}`).join(' ')} ${v.map((c, i) => `${X(i)},${Y(c)}`).reverse().join(' ')}`} />
+        <polyline className="rw-band-edge" points={g.map((c, i) => `${X(i)},${Y(c)}`).join(' ')} />
+      </>}
       <polyline points={line} fill="none" stroke="var(--rw-line)" strokeWidth="2.6" strokeLinejoin="round" strokeLinecap="round" />
       {n <= 14 && v.map((c, i) => level(pts[i]) === 'ok' && <circle key={i} cx={X(i)} cy={Y(c)} r="2.2" fill="var(--rw-line)" />)}
       {labels.filter((_, j) => j % step === 0).map(l => (
@@ -309,7 +340,24 @@ function Chart({ pts, floorCents, level, paidOff, money, onOpen, onMarker }: {
         return <g><circle cx={cx} cy={cy} r="6" fill="var(--rw-line)" stroke="var(--rw-surface)" strokeWidth="2" />
           <path d={`M${cx - 2.6} ${cy}l1.8 1.9 3.4-3.6`} fill="none" stroke="var(--rw-surface)" strokeWidth="1.6" strokeLinecap="round" /></g>
       })()}
-      {scrub != null && (() => {
+      {scrub != null && band && (() => {
+        // "to Visa · left" (signed off 1 Dec 2026), boxed above the plot.
+        const x = pts[scrub], sx = X(scrub), left = scrub > n / 2
+        const l1 = `Pay ${short(x.payDate)}`
+        const toc = (x.toCardCents ?? 0) >= 100 ? `${money(x.toCardCents!)} to ${band}` : `Nothing to ${band}`
+        const l2 = `${toc} · ${money(x.closeCents)} left`
+        const w = Math.max(l1.length, l2.length) * 5.6 + 14
+        const rx = Math.max(X0, Math.min(W - w - 2, left ? sx - w - 4 : sx + 4))
+        const lc = level(x) === 'under' ? 'var(--rw-under-floor)' : level(x) === 'near' ? 'var(--rw-near-floor-text)' : 'var(--rw-ink)'
+        return <g pointerEvents="none">
+          <line x1={sx} x2={sx} y1={T - 4} y2={B} stroke="var(--rw-ink)" opacity=".3" />
+          <circle cx={sx} cy={Y(v[scrub])} r="4" fill="var(--rw-surface)" stroke="var(--rw-ink)" strokeWidth="2" />
+          <rect x={rx} y="2" width={w} height="32" rx="5" fill="var(--rw-surface)" stroke="var(--rw-hairline)" />
+          <text x={rx + 7} y="15" fontSize="10" fontWeight="700" fill="var(--rw-ink)">{l1}</text>
+          <text x={rx + 7} y="28" fontSize="10" fontWeight="600"><tspan fill="var(--rw-credit)">{toc}</tspan><tspan fill={lc}> · {money(x.closeCents)} left</tspan></text>
+        </g>
+      })()}
+      {scrub != null && !band && (() => {
         const sx = X(scrub), left = scrub > n / 2
         return <g pointerEvents="none">
           <line x1={sx} x2={sx} y1={T} y2={B} stroke="var(--rw-ink)" opacity=".3" />

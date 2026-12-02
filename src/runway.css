@@ -259,6 +259,7 @@ body.is-runway #root { border-inline: none; }
 .rw-hero-v { font: var(--rw-text-hero); letter-spacing: -.02em; }
 .rw-hero-v.near  { color: var(--rw-near-floor-text); }
 .rw-hero-v.under { color: var(--rw-under-floor); }
+.rw-hero-v.cred  { color: var(--rw-credit); }
 .rw-hero-k { font: var(--rw-text-sub); color: var(--rw-muted); margin-top: 3px; }
 .rw-hero-card-line { font: var(--rw-text-sub); color: var(--rw-muted); margin-top: 6px; }
 .rw-hero-sub {
@@ -291,6 +292,10 @@ body.is-runway #root { border-inline: none; }
 .rw-legend i { display: inline-block; width: 14px; height: 0; }
 .rw-legend i.ln { border-top: 2.5px solid var(--rw-line); }
 .rw-legend i.fl { border-top: 1.5px dashed var(--rw-under-floor); }
+.rw-legend i.cd { border-top: 0; width: 14px; height: 8px; border-radius: 2px; background: color-mix(in srgb, var(--rw-credit) 28%, transparent); }
+/* The card's share on "whatever's spare" (band A, 1 Dec 2026): runway and Forecast. */
+.rw-band { fill: color-mix(in srgb, var(--rw-credit) 26%, transparent); }
+.rw-band-edge { fill: none; stroke: var(--rw-credit); stroke-width: 1.2; stroke-linejoin: round; }
 
 /* Segmented control: grey track, selected option white. The only one. */
 .rw-seg { display: flex; margin: 12px var(--rw-space-3) 0; background: var(--rw-surface-2); border-radius: 11px; padding: 3px; gap: 2px; box-shadow: inset 0 0 0 1px var(--rw-control-edge); }
@@ -637,6 +642,8 @@ body.is-runway #root { border-inline: none; }
 .rw-tiles.two { grid-template-columns: repeat(auto-fit, minmax(max(calc(140 * var(--rw-u)), 45%), 1fr)); }
 .rw-tile.sel { border-color: var(--rw-ink); }
 .rw-tile .v.good { color: var(--rw-good); }
+.rw-tile .v.cred { color: var(--rw-credit); }
+.rw-cp-tiles { margin: 10px var(--rw-space-3) 0; }
 .rw-warn-ban.rw-col { flex-direction: column; align-items: stretch; gap: 8px; }
 .rw-done { text-align: center; padding: 22px 0 6px; }
 .rw-done .ck { width: 52px; height: 52px; border-radius: 50%; background: var(--rw-good); color: #fff; font-size: calc(26 * var(--rw-uf));
@@ -689,7 +696,9 @@ body.is-runway #root { border-inline: none; }
 .rw-fc-tiles { margin: 8px var(--rw-space-3) 0; }
 .rw-fc-mh { padding: 12px 18px 5px; font: var(--rw-text-label); text-transform: uppercase; letter-spacing: .05em; color: var(--rw-muted); }
 .rw-fc-pill { margin-left: 6px; font: var(--rw-text-label); padding: 2px 7px; border-radius: var(--rw-radius-pill); vertical-align: 1px; }
-.rw-fc-pill.near { background: color-mix(in srgb, var(--rw-near-floor) 16%, transparent); color: var(--rw-near-floor-text); }
+/* 12%, not 16%: the text was 4.44:1 in light mode (F6, 1 Dec 2026); now 4.64:1. */
+.rw-fc-pill.near { background: color-mix(in srgb, var(--rw-near-floor) 12%, transparent); color: var(--rw-near-floor-text); }
+.rw-toc { color: var(--rw-credit); font-weight: 650; }
 .rw-fc-pill.under { background: color-mix(in srgb, var(--rw-under-floor) 14%, transparent); color: var(--rw-under-floor); }
 .rw-fc-pill.chosen { background: var(--rw-surface-2); color: var(--rw-muted); }
 .rw-am.near { color: var(--rw-near-floor-text); }
